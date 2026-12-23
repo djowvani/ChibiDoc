@@ -30,6 +30,17 @@
 
 Windows 11 no longer ships a small reader for several everyday document formats. WordPad is gone, `.odt` and legacy `.doc` still need an office suite, and opening Markdown as a paginated page is awkward. **ChibiDoc** is built in the spirit of SumatraPDF — pure native Rust, no Electron, no WebView2, no LibreOffice, and no Microsoft Word required. Double-click a supported document and it's on screen immediately as crisp, paginated paper sheets.
 
+## Performance at a Glance (v0.3.0)
+
+| Metric | ChibiDoc v0.3.0 | Typical Office Suites |
+| --- | --- | --- |
+| **Download / Binary** | **1.16 MB** `.zip` / **2.20 MB** standalone `.exe` | 286 MB (ONLYOFFICE) · 359 MB (LibreOffice) · 3+ GB (Microsoft 365) |
+| **Install footprint** | **2.20 MB** (portable, zero DLLs) | 1.5 – 4+ GB installed |
+| **Open time (`.docx`)** | **~374 ms** median (window up in ~30 ms; 10-page `.docx` in ~388 ms) | Full suite startup |
+| **Formats** | `.docx`, `.odt`, `.rtf`, `.md`, `.doc` | Full editors (overkill for quick reading) |
+
+*Measured on Windows 11 Pro (Ryzen 7 9800X3D, NVMe SSD), median of 5 warm runs; suite sizes from official installers and system requirements.*
+
 ## Features
 
 - **Instant native startup**: single standalone `ChibiDoc.exe` (~2 MB), Windows GUI subsystem (no console flash), zero external DLLs
