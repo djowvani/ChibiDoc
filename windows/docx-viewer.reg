@@ -1,0 +1,22 @@
+Windows Registry Editor Version 5.00
+
+; Ajuste o caminho abaixo para o local real do docx-viewer.exe
+; Depois, no Windows 10/11, confirme o padrão em Configurações > Aplicativos padrão.
+
+[HKEY_CURRENT_USER\Software\Classes\DocxViewer.Document]
+@="Documento Word (DOCX Viewer)"
+
+[HKEY_CURRENT_USER\Software\Classes\DocxViewer.Document\DefaultIcon]
+@="C:\\Program Files\\DocxViewer\\docx-viewer.exe,0"
+
+[HKEY_CURRENT_USER\Software\Classes\DocxViewer.Document\shell\open\command]
+@="\"C:\\Program Files\\DocxViewer\\docx-viewer.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\.docx\OpenWithProgids]
+"DocxViewer.Document"=""
+
+[HKEY_CURRENT_USER\Software\Classes\Applications\docx-viewer.exe\shell\open\command]
+@="\"C:\\Program Files\\DocxViewer\\docx-viewer.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\Applications\docx-viewer.exe\SupportedTypes]
+".docx"=""
