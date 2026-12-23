@@ -11,18 +11,25 @@ use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
-use winit::window::{Window, WindowId};
+use winit::window::{Icon, Window, WindowId};
 
-use docx_viewer::docx::parse_docx_path;
-use docx_viewer::fonts::FontSystem;
-use docx_viewer::layout::{layout_document, LaidDocument};
-use docx_viewer::model::Document;
-use docx_viewer::render::{
+use minidocviewer::docx::parse_docx_path;
+use minidocviewer::fonts::FontSystem;
+use minidocviewer::layout::{layout_document, LaidDocument};
+use minidocviewer::model::Document;
+use minidocviewer::render::{
     content_height, hit_test_hyperlink, page_at_scroll, render_viewer_frame, FrameParams,
 };
-use docx_viewer::search::{find_hits, SearchHit};
+use minidocviewer::search::{find_hits, SearchHit};
 
 const TOOLBAR_H: f32 = 36.0;
+const WINDOW_ICON_PNG: &[u8] = include_bytes!("../assets/icon-256.png");
+
+fn window_icon() -> Option<Icon> {
+    let image = image::load_from_memory(WINDOW_ICON_PNG).ok()?.into_rgba8();
+    let (width, height) = image.dimensions();
+    Icon::from_rgba(image.into_raw(), width, height).ok()
+}
 
 pub fn run(initial: Option<PathBuf>) {
     #[cfg(windows)]
@@ -109,7 +116,7 @@ impl App {
                     .and_then(|s| s.to_str())
                     .unwrap_or("documento.docx");
                 if let Some(w) = &self.window {
-                    w.set_title(&format!("{title} — DOCX Viewer"));
+                    w.set_title(&format!("{title} — MiniDocViewer"));
                 }
                 self.loaded = Some(Loaded { path, doc, laid });
                 self.error = None;
@@ -184,8 +191,8 @@ impl App {
         let Some(loaded) = &self.loaded else { return };
         let scale = self.zoom * self.dpi() * (96.0 / 72.0);
         let page_h = loaded.laid.page.height_pt * scale;
-        let gap = docx_viewer::render::PAGE_GAP_PT * scale;
-        let y = docx_viewer::render::VIEW_PAD_PT * scale
+        let gap = minidocviewer::render::PAGE_GAP_PT * scale;
+        let y = minidocviewer::render::VIEW_PAD_PT * scale
             + hit.page as f32 * (page_h + gap)
             + hit.y * scale;
         let (_, wh) = self.view_size();
@@ -221,7 +228,7 @@ impl App {
             .as_ref()
             .and_then(|l| l.path.file_name())
             .and_then(|s| s.to_str())
-            .unwrap_or("DOCX Viewer")
+            .unwrap_or("MiniDocViewer")
             .to_string();
         let page_label = self.current_page_label();
         let zoom_label = format!("{}%", (self.zoom * 100.0).round() as i32);
@@ -475,10 +482,10 @@ impl App {
         let scale = self.zoom * dpi * (96.0 / 72.0);
         let page_w = loaded.laid.page.width_pt * scale;
         let page_h = loaded.laid.page.height_pt * scale;
-        let gap = docx_viewer::render::PAGE_GAP_PT * scale;
+        let gap = minidocviewer::render::PAGE_GAP_PT * scale;
         let (ww, _) = self.view_size();
         let page_x = ((ww as f32 - page_w) / 2.0).max(8.0);
-        let mut py = TOOLBAR_H * dpi + docx_viewer::render::VIEW_PAD_PT * scale - self.scroll_y;
+        let mut py = TOOLBAR_H * dpi + minidocviewer::render::VIEW_PAD_PT * scale - self.scroll_y;
         for page in &loaded.laid.pages {
             if y >= py && y <= py + page_h && x >= page_x && x <= page_x + page_w {
                 let lx = (x - page_x) / scale;
@@ -498,11 +505,17 @@ impl ApplicationHandler for App {
         if self.window.is_some() {
             return;
         }
-        let attrs = Window::default_attributes()
-            .with_title("DOCX Viewer")
+        let mut attrs = Window::default_attributes()
+            .with_title("MiniDocViewer")
             .with_inner_size(LogicalSize::new(1100.0, 800.0))
             .with_min_inner_size(LogicalSize::new(480.0, 320.0));
+        if let Some(icon) = window_icon() {
+            attrs = attrs.with_window_icon(Some(icon));
+        }
         let window = Rc::new(event_loop.create_window(attrs).expect("window"));
+        if let Some(icon) = window_icon() {
+            window.set_window_icon(Some(icon));
+        }
         let context = Context::new(window.clone()).expect("softbuffer context");
         let surface = Surface::new(&context, window.clone()).expect("softbuffer surface");
         self.window = Some(window);

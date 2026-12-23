@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 
-use docx_viewer::docx::parse_docx_path;
-use docx_viewer::fonts::FontSystem;
-use docx_viewer::layout::layout_document;
-use docx_viewer::model::Block;
-use docx_viewer::render::render_page;
-use docx_viewer::search::find_hits;
+use minidocviewer::docx::parse_docx_path;
+use minidocviewer::fonts::FontSystem;
+use minidocviewer::layout::layout_document;
+use minidocviewer::model::Block;
+use minidocviewer::render::render_page;
+use minidocviewer::search::find_hits;
 
 fn sample_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("samples/amostra.docx")
@@ -45,7 +45,7 @@ fn parses_sample_docx_features() {
     });
     let heading = heading.expect("heading paragraph");
     let run = heading.inlines.iter().find_map(|i| match i {
-        docx_viewer::model::Inline::Text { props, .. } => Some(props),
+        minidocviewer::model::Inline::Text { props, .. } => Some(props),
         _ => None,
     });
     let run = run.expect("heading run");
@@ -85,7 +85,7 @@ fn layout_paginates_sample() {
 
 #[test]
 fn rejects_non_docx() {
-    let err = docx_viewer::parse_docx_bytes(b"not a zip").unwrap_err();
+    let err = minidocviewer::parse_docx_bytes(b"not a zip").unwrap_err();
     let msg = err.to_string();
     assert!(msg.contains("docx") || msg.contains("ZIP") || msg.contains("arquivo"));
 }
@@ -117,7 +117,7 @@ fn unknown_xml_does_not_crash() {
         zip.write_all(xml_doc.as_bytes()).unwrap();
         zip.finish().unwrap();
     }
-    let doc = docx_viewer::parse_docx_bytes(&buf).expect("lenient parse");
+    let doc = minidocviewer::parse_docx_bytes(&buf).expect("lenient parse");
     let text = doc.plain_text();
     assert!(text.contains("ção"), "{text}");
     assert!(text.contains("Ainda legível"), "{text}");

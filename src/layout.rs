@@ -75,7 +75,17 @@ struct BuiltLine {
     height: f32,
     ascent: f32,
     image: Option<(String, f32, f32)>,
+    rule: Option<RuleLine>,
     marker: Option<(String, RunProps, f32)>,
+}
+
+#[derive(Clone, Debug)]
+struct RuleLine {
+    color: Rgb,
+    height_pt: f32,
+    width_pt: Option<f32>,
+    width_frac: Option<f32>,
+    align: Align,
 }
 
 pub fn layout_document(doc: &Document, fonts: &FontSystem) -> LaidDocument {
@@ -155,6 +165,8 @@ impl<'a> LayoutEngine<'a> {
             if paginate {
                 self.ensure_space(h);
             }
+            let top = self.cursor_y + para.props.space_before;
+            self.draw_para_borders(para, x, width, top, top + 11.0);
             self.cursor_y += h;
             return;
         }
@@ -165,6 +177,7 @@ impl<'a> LayoutEngine<'a> {
             self.cursor_y += para.props.space_before;
         }
 
+        let block_top = self.cursor_y;
         for (i, line) in lines.iter().enumerate() {
             if paginate {
                 self.ensure_space(line.height);
@@ -232,6 +245,36 @@ impl<'a> LayoutEngine<'a> {
                 continue;
             }
 
+            if let Some(rule) = &line.rule {
+                let span = avail;
+                let mut rule_w = rule
+                    .width_frac
+                    .map(|f| span * f)
+                    .or(rule.width_pt)
+                    .unwrap_or(span)
+                    .min(span)
+                    .max(4.0);
+                if rule_w > span {
+                    rule_w = span;
+                }
+                let rule_x = match rule.align {
+                    Align::Center => body_x + (span - rule_w) / 2.0,
+                    Align::Right => body_x + (span - rule_w),
+                    _ => body_x,
+                };
+                let y = cursor_y + line.height / 2.0;
+                self.current_items().push(LaidItem::Line {
+                    x1: rule_x,
+                    y1: y,
+                    x2: rule_x + rule_w,
+                    y2: y,
+                    width: rule.height_pt,
+                    color: rule.color,
+                });
+                self.cursor_y += line.height;
+                continue;
+            }
+
             let justify = para.props.align == Align::Justify
                 && i + 1 != lines.len()
                 && line.pieces.iter().filter(|p| p.is_space).count() > 0;
@@ -276,7 +319,57 @@ impl<'a> LayoutEngine<'a> {
             self.cursor_y += line.height;
         }
 
+        self.draw_para_borders(para, x, width, block_top, self.cursor_y);
         self.cursor_y += para.props.space_after;
+    }
+
+    fn draw_para_borders(
+        &mut self,
+        para: &Paragraph,
+        x: f32,
+        width: f32,
+        top: f32,
+        bottom: f32,
+    ) {
+        let borders = para.props.borders;
+        if borders.top.is_none()
+            && borders.bottom.is_none()
+            && borders.left.is_none()
+            && borders.right.is_none()
+        {
+            return;
+        }
+        let left = x + para.props.indent_left;
+        let right = x + width - para.props.indent_right;
+        if right <= left || bottom <= top {
+            return;
+        }
+        let mut push = |x1: f32, y1: f32, x2: f32, y2: f32, border: Border| {
+            // White borders are invisible on the page and must not become a dark bar.
+            if border.color == Rgb::WHITE {
+                return;
+            }
+            self.current_items().push(LaidItem::Line {
+                x1,
+                y1,
+                x2,
+                y2,
+                width: border.width_pt,
+                color: border.color,
+            });
+        };
+        if let Some(border) = borders.top {
+            push(left, top, right, top, border);
+        }
+        if let Some(border) = borders.bottom {
+            push(left, bottom, right, bottom, border);
+        }
+        if let Some(border) = borders.left {
+            push(left, top, left, bottom, border);
+        }
+        if let Some(border) = borders.right {
+            push(right, top, right, bottom, border);
+        }
     }
 
     fn build_lines(&self, para: &Paragraph, avail: f32) -> Vec<BuiltLine> {
@@ -287,6 +380,7 @@ impl<'a> LayoutEngine<'a> {
             height: 0.0,
             ascent: 0.0,
             image: None,
+            rule: None,
             marker: None,
         };
 
@@ -304,7 +398,11 @@ impl<'a> LayoutEngine<'a> {
         let mut limit = first_avail;
 
         let flush = |current: &mut BuiltLine, lines: &mut Vec<BuiltLine>, fonts: &FontSystem| {
-            if current.pieces.is_empty() && current.image.is_none() && current.marker.is_none() {
+            if current.pieces.is_empty()
+                && current.image.is_none()
+                && current.rule.is_none()
+                && current.marker.is_none()
+            {
                 return;
             }
             finish_line_metrics(current, fonts);
@@ -312,12 +410,36 @@ impl<'a> LayoutEngine<'a> {
             current.pieces.clear();
             current.width = 0.0;
             current.image = None;
+            current.rule = None;
             current.marker = None;
         };
 
         for inline in &para.inlines {
             match inline {
                 Inline::Break => {
+                    flush(&mut current, &mut lines, self.fonts);
+                    limit = avail;
+                }
+                Inline::Rule {
+                    color,
+                    height_pt,
+                    width_pt,
+                    width_frac,
+                    align,
+                } => {
+                    if !current.pieces.is_empty() {
+                        flush(&mut current, &mut lines, self.fonts);
+                    }
+                    current.rule = Some(RuleLine {
+                        color: *color,
+                        height_pt: *height_pt,
+                        width_pt: *width_pt,
+                        width_frac: *width_frac,
+                        align: *align,
+                    });
+                    current.height = height_pt.max(4.0) + 2.0;
+                    current.ascent = current.height;
+                    current.width = 0.0;
                     flush(&mut current, &mut lines, self.fonts);
                     limit = avail;
                 }
@@ -432,6 +554,7 @@ impl<'a> LayoutEngine<'a> {
                 height: 0.0,
                 ascent: 0.0,
                 image: None,
+                rule: None,
                 marker: para.list_marker.as_ref().and_then(|m| {
                     para.list_marker_props.as_ref().map(|p| {
                         let face = self.fonts.face_for(&p.font, p.bold, p.italic);
@@ -572,27 +695,48 @@ impl<'a> LayoutEngine<'a> {
                     }
                 }
 
-                let border = cell
-                    .borders
-                    .top
-                    .or(table.borders.top)
-                    .or(table.borders.inside_h)
-                    .unwrap_or(Border {
-                        width_pt: 0.5,
-                        color: Rgb {
-                            r: 0x70,
-                            g: 0x70,
-                            b: 0x70,
-                        },
-                    });
-                self.current_items().push(LaidItem::StrokeRect {
-                    x: draw_x,
-                    y: row_top,
-                    w: cell_w,
-                    h: row_h,
-                    width: border.width_pt,
-                    color: border.color,
+                let first_row = ri == 0;
+                let last_row = ri + 1 == table.rows.len();
+                let first_col = col == 0;
+                let last_col = col + span >= cols.len();
+                let top = cell.borders.top.or(if first_row {
+                    table.borders.top
+                } else {
+                    table.borders.inside_h
                 });
+                let bottom = cell.borders.bottom.or(if last_row {
+                    table.borders.bottom
+                } else {
+                    table.borders.inside_h
+                });
+                let left = cell.borders.left.or(if first_col {
+                    table.borders.left
+                } else {
+                    table.borders.inside_v
+                });
+                let right = cell.borders.right.or(if last_col {
+                    table.borders.right
+                } else {
+                    table.borders.inside_v
+                });
+                let mut edge = |x1: f32, y1: f32, x2: f32, y2: f32, border: Option<Border>| {
+                    let Some(border) = border else { return };
+                    if border.color == Rgb::WHITE {
+                        return;
+                    }
+                    self.current_items().push(LaidItem::Line {
+                        x1,
+                        y1,
+                        x2,
+                        y2,
+                        width: border.width_pt,
+                        color: border.color,
+                    });
+                };
+                edge(draw_x, row_top, draw_x + cell_w, row_top, top);
+                edge(draw_x, row_top + row_h, draw_x + cell_w, row_top + row_h, bottom);
+                edge(draw_x, row_top, draw_x, row_top + row_h, left);
+                edge(draw_x + cell_w, row_top, draw_x + cell_w, row_top + row_h, right);
 
                 col += span;
                 draw_x += cell_w;
@@ -746,7 +890,7 @@ fn resolve_col_widths(table: &Table, avail: f32) -> Vec<f32> {
 }
 
 fn finish_line_metrics(line: &mut BuiltLine, fonts: &FontSystem) {
-    if line.image.is_some() {
+    if line.image.is_some() || line.rule.is_some() {
         return;
     }
     let mut ascent: f32 = 8.0;

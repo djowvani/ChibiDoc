@@ -1,17 +1,18 @@
 [package]
-name = "docx-viewer"
+name = "minidocviewer"
 version = "0.1.0"
 edition = "2021"
 description = "Ultra-lightweight native .docx viewer for Windows"
 license = "MIT"
 publish = false
+build = "build.rs"
 
 [lib]
-name = "docx_viewer"
+name = "minidocviewer"
 path = "src/lib.rs"
 
 [[bin]]
-name = "docx-viewer"
+name = "MiniDocViewer"
 path = "src/main.rs"
 
 [dependencies]

@@ -221,6 +221,56 @@ fn parse_align(val: &str) -> Align {
     }
 }
 
+/// Resolve `w:shd` to a visible fill.
+///
+/// `nil` / `none` means no shading, even when `w:fill` is present. Google Docs
+/// and Word emit `<w:shd w:val="nil" w:fill="000000"/>` as a shading reset;
+/// painting that fill produces a solid black bar. `clear` paints `w:fill`.
+/// `solid` paints `w:color`. `auto` is not a colour.
+fn shading_fill(e: &BytesStart<'_>) -> Option<Rgb> {
+    let val = attr(e, b"val")
+        .unwrap_or_else(|| "clear".into())
+        .to_ascii_lowercase();
+    if val == "nil" || val == "none" {
+        return None;
+    }
+
+    let fill = shading_color(attr(e, b"fill").as_deref(), attr(e, b"themeFill").as_deref());
+    let pattern = shading_color(attr(e, b"color").as_deref(), attr(e, b"themeColor").as_deref());
+
+    if val == "solid" {
+        return pattern.or(Some(Rgb::BLACK));
+    }
+    if val == "clear" {
+        return fill;
+    }
+
+    // Patterned shading: approximate with the fill, darkened toward the pattern colour.
+    match (fill, pattern) {
+        (Some(f), Some(p)) => Some(Rgb {
+            r: ((f.r as u16 + p.r as u16) / 2) as u8,
+            g: ((f.g as u16 + p.g as u16) / 2) as u8,
+            b: ((f.b as u16 + p.b as u16) / 2) as u8,
+        }),
+        (Some(f), None) => Some(f),
+        (None, Some(p)) => Some(p),
+        (None, None) => None,
+    }
+}
+
+fn shading_color(hex: Option<&str>, theme: Option<&str>) -> Option<Rgb> {
+    if let Some(theme) = theme {
+        if let Some(c) = theme_color(theme) {
+            return Some(c);
+        }
+    }
+    let hex = hex?;
+    if hex.eq_ignore_ascii_case("auto") || hex.is_empty() {
+        return None;
+    }
+    Rgb::from_hex(hex)
+}
+
 fn theme_color(name: &str) -> Option<Rgb> {
     Some(match name {
         "dk1" | "dk2" | "tx1" | "text1" => Rgb::BLACK,
@@ -279,7 +329,12 @@ struct ParaPropsPartial {
     indent_right: Option<f32>,
     indent_first: Option<f32>,
     page_break_before: Option<bool>,
-    shading: Option<Rgb>,
+    /// `None` = unspecified. `Some(None)` = explicit no shading (`nil`).
+    shading: Option<Option<Rgb>>,
+    border_top: Option<Option<Border>>,
+    border_right: Option<Option<Border>>,
+    border_bottom: Option<Option<Border>>,
+    border_left: Option<Option<Border>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -323,8 +378,20 @@ impl ParaPropsPartial {
         if let Some(v) = self.page_break_before {
             dst.page_break_before = v;
         }
-        if self.shading.is_some() {
-            dst.shading = self.shading;
+        if let Some(v) = self.shading {
+            dst.shading = v;
+        }
+        if let Some(v) = self.border_top {
+            dst.borders.top = v;
+        }
+        if let Some(v) = self.border_right {
+            dst.borders.right = v;
+        }
+        if let Some(v) = self.border_bottom {
+            dst.borders.bottom = v;
+        }
+        if let Some(v) = self.border_left {
+            dst.borders.left = v;
         }
     }
 }
@@ -441,6 +508,7 @@ fn parse_styles(xml: &str) -> Result<StyleSheet, DocError> {
     let mut current: Option<(String, Style)> = None;
     let mut in_ppr = false;
     let mut in_rpr = false;
+    let mut in_pbdr = false;
     let mut in_doc_defaults = false;
     let mut in_rpr_default = false;
     let mut in_ppr_default = false;
@@ -472,8 +540,17 @@ fn parse_styles(xml: &str) -> Result<StyleSheet, DocError> {
                     }
                     b"pPr" => in_ppr = true,
                     b"rPr" => in_rpr = true,
+                    b"pBdr" => in_pbdr = in_ppr || in_ppr_default,
                     _ => {
-                        if in_ppr || in_ppr_default {
+                        if in_pbdr {
+                            if let Some((_, style)) = current.as_mut() {
+                                apply_para_border(&name, &e, &mut style.para);
+                            } else if in_doc_defaults {
+                                let mut tmp = ParaPropsPartial::default();
+                                apply_para_border(&name, &e, &mut tmp);
+                                tmp.apply_to(&mut sheet.defaults_para);
+                            }
+                        } else if in_ppr || in_ppr_default {
                             if let Some((_, style)) = current.as_mut() {
                                 apply_ppr_tag(&name, &e, &mut style.para);
                             } else if in_doc_defaults {
@@ -500,7 +577,11 @@ fn parse_styles(xml: &str) -> Result<StyleSheet, DocError> {
                     b"docDefaults" => in_doc_defaults = false,
                     b"rPrDefault" => in_rpr_default = false,
                     b"pPrDefault" => in_ppr_default = false,
-                    b"pPr" => in_ppr = false,
+                    b"pPr" => {
+                        in_ppr = false;
+                        in_pbdr = false;
+                    }
+                    b"pBdr" => in_pbdr = false,
                     b"rPr" => in_rpr = false,
                     b"style" => {
                         if let Some((id, style)) = current.take() {
@@ -572,10 +653,24 @@ fn apply_ppr_tag(name: &[u8], e: &BytesStart<'_>, dst: &mut ParaPropsPartial) {
         }
         b"pageBreakBefore" => dst.page_break_before = Some(on_off(e)),
         b"shd" => {
-            if let Some(fill) = attr(e, b"fill") {
-                dst.shading = Rgb::from_hex(&fill);
-            }
+            dst.shading = Some(shading_fill(e));
         }
+        b"top" | b"left" | b"bottom" | b"right" => {
+            // Paragraph borders are applied only while inside `w:pBdr`.
+            // The caller gates that; this arm is unused unless the gate is open.
+            let _ = dst;
+        }
+        _ => {}
+    }
+}
+
+fn apply_para_border(name: &[u8], e: &BytesStart<'_>, dst: &mut ParaPropsPartial) {
+    let border = parse_border(e);
+    match name {
+        b"top" => dst.border_top = Some(border),
+        b"left" => dst.border_left = Some(border),
+        b"bottom" => dst.border_bottom = Some(border),
+        b"right" => dst.border_right = Some(border),
         _ => {}
     }
 }
@@ -608,9 +703,7 @@ fn apply_rpr_tag(name: &[u8], e: &BytesStart<'_>, dst: &mut RunPropsPartial) {
         }
         b"shd" => {
             if dst.highlight.is_none() {
-                if let Some(fill) = attr(e, b"fill") {
-                    dst.highlight = Some(Rgb::from_hex(&fill));
-                }
+                dst.highlight = Some(shading_fill(e));
             }
         }
         b"rFonts" => {
@@ -832,11 +925,15 @@ impl BodyParser {
         let mut in_ppr = false;
         let mut in_rpr = false;
         let mut in_numpr = false;
+        let mut in_pbdr = false;
+        let mut in_tbl_borders = false;
+        let mut in_tc_borders = false;
         let mut hyperlink: Option<String> = None;
         let mut tables: Vec<TableBuild> = Vec::new();
         let mut drawing_embed: Option<String> = None;
         let mut drawing_cx: Option<f32> = None;
         let mut drawing_cy: Option<f32> = None;
+        let mut drawing_rule: Option<Inline> = None;
         let mut in_drawing = false;
         let mut skip_instr = false;
         let mut sect_seen_page = false;
@@ -891,6 +988,9 @@ impl BodyParser {
                             });
                         }
                         b"pPr" => in_ppr = true,
+                        b"pBdr" => in_pbdr = in_ppr,
+                        b"tblBorders" => in_tbl_borders = true,
+                        b"tcBorders" => in_tc_borders = true,
                         b"numPr" => in_numpr = true,
                         b"r" => {
                             run = Some(RunBuild {
@@ -911,11 +1011,16 @@ impl BodyParser {
                             drawing_embed = None;
                             drawing_cx = None;
                             drawing_cy = None;
+                            drawing_rule = None;
                         }
                         b"instrText" => skip_instr = true,
                         b"tblGrid" | b"tcPr" | b"tblPr" | b"trPr" | b"pPrChange" => {}
                         _ => {
-                            if in_ppr {
+                            if in_pbdr {
+                                if let Some(p) = para.as_mut() {
+                                    apply_para_border(name, &e, &mut p.direct_para);
+                                }
+                            } else if in_ppr {
                                 if let Some(p) = para.as_mut() {
                                     apply_ppr_start(name, &e, p, in_numpr);
                                 }
@@ -929,10 +1034,22 @@ impl BodyParser {
                                     }
                                 }
                             }
-                            apply_table_tag(name, &e, tables.last_mut());
+                            apply_table_tag(
+                                name,
+                                &e,
+                                tables.last_mut(),
+                                in_tbl_borders || in_tc_borders,
+                            );
                             apply_page_tag(name, &e, &mut self.page, &mut sect_seen_page);
                             if in_drawing {
-                                capture_drawing(name, &e, &mut drawing_embed, &mut drawing_cx, &mut drawing_cy);
+                                capture_drawing(
+                                    name,
+                                    &e,
+                                    &mut drawing_embed,
+                                    &mut drawing_cx,
+                                    &mut drawing_cy,
+                                    &mut drawing_rule,
+                                );
                             }
                         }
                     }
@@ -966,8 +1083,15 @@ impl BodyParser {
                         b"lastRenderedPageBreak" => {}
                         b"bookmarkStart" | b"bookmarkEnd" | b"proofErr" | b"commentRangeStart"
                         | b"commentRangeEnd" => {}
+                        b"pBdr" => in_pbdr = in_ppr,
+                        b"tblBorders" => in_tbl_borders = true,
+                        b"tcBorders" => in_tc_borders = true,
                         _ => {
-                            if in_ppr {
+                            if in_pbdr {
+                                if let Some(p) = para.as_mut() {
+                                    apply_para_border(name, &e, &mut p.direct_para);
+                                }
+                            } else if in_ppr {
                                 if let Some(p) = para.as_mut() {
                                     apply_ppr_start(name, &e, p, in_numpr);
                                 }
@@ -981,10 +1105,22 @@ impl BodyParser {
                                     }
                                 }
                             }
-                            apply_table_tag(name, &e, tables.last_mut());
+                            apply_table_tag(
+                                name,
+                                &e,
+                                tables.last_mut(),
+                                in_tbl_borders || in_tc_borders,
+                            );
                             apply_page_tag(name, &e, &mut self.page, &mut sect_seen_page);
                             if in_drawing {
-                                capture_drawing(name, &e, &mut drawing_embed, &mut drawing_cx, &mut drawing_cy);
+                                capture_drawing(
+                                    name,
+                                    &e,
+                                    &mut drawing_embed,
+                                    &mut drawing_cx,
+                                    &mut drawing_cy,
+                                    &mut drawing_rule,
+                                );
                             }
                         }
                     }
@@ -1009,7 +1145,13 @@ impl BodyParser {
                     match name {
                         b"t" => in_text = false,
                         b"instrText" => skip_instr = false,
-                        b"pPr" => in_ppr = false,
+                        b"pPr" => {
+                            in_ppr = false;
+                            in_pbdr = false;
+                        }
+                        b"pBdr" => in_pbdr = false,
+                        b"tblBorders" => in_tbl_borders = false,
+                        b"tcBorders" => in_tc_borders = false,
                         b"numPr" => in_numpr = false,
                         b"rPr" => in_rpr = false,
                         b"r" => {
@@ -1026,7 +1168,9 @@ impl BodyParser {
                         b"hyperlink" => hyperlink = None,
                         b"drawing" | b"pict" => {
                             if let Some(p) = para.as_mut() {
-                                if let Some(rel) = drawing_embed.take() {
+                                if let Some(rule) = drawing_rule.take() {
+                                    p.inlines.push(rule);
+                                } else if let Some(rel) = drawing_embed.take() {
                                     let w = drawing_cx.map(emu_to_pt).unwrap_or(200.0);
                                     let h = drawing_cy.map(emu_to_pt).unwrap_or(150.0);
                                     p.inlines.push(Inline::Image {
@@ -1229,7 +1373,12 @@ fn apply_page_tag(name: &[u8], e: &BytesStart<'_>, page: &mut PageSetup, seen: &
     }
 }
 
-fn apply_table_tag(name: &[u8], e: &BytesStart<'_>, table: Option<&mut TableBuild>) {
+fn apply_table_tag(
+    name: &[u8],
+    e: &BytesStart<'_>,
+    table: Option<&mut TableBuild>,
+    in_borders: bool,
+) {
     let Some(t) = table else { return };
     match name {
         b"gridCol" => {
@@ -1238,10 +1387,14 @@ fn apply_table_tag(name: &[u8], e: &BytesStart<'_>, table: Option<&mut TableBuil
             }
         }
         b"tblCellMar" => {}
-        b"top" | b"left" | b"bottom" | b"right" | b"insideH" | b"insideV" => {
-            if let Some(cell) = t.current_cell.as_mut() {
-                set_border(&mut cell.borders, name, e);
-            } else {
+        b"top" | b"left" | b"bottom" | b"right" | b"insideH" | b"insideV" if in_borders => {
+            if in_borders && t.current_cell.is_some() && name != b"insideH" && name != b"insideV" {
+                if let Some(cell) = t.current_cell.as_mut() {
+                    set_border(&mut cell.borders, name, e);
+                }
+            } else if t.current_cell.is_none() {
+                set_border(&mut t.table.borders, name, e);
+            } else if name == b"insideH" || name == b"insideV" {
                 set_border(&mut t.table.borders, name, e);
             }
         }
@@ -1260,9 +1413,7 @@ fn apply_table_tag(name: &[u8], e: &BytesStart<'_>, table: Option<&mut TableBuil
         }
         b"shd" => {
             if let Some(cell) = t.current_cell.as_mut() {
-                if let Some(fill) = attr(e, b"fill") {
-                    cell.shading = Rgb::from_hex(&fill);
-                }
+                cell.shading = shading_fill(e);
             }
         }
         b"tcW" => {
@@ -1286,18 +1437,65 @@ fn apply_table_tag(name: &[u8], e: &BytesStart<'_>, table: Option<&mut TableBuil
     }
 }
 
-fn set_border(borders: &mut Borders, name: &[u8], e: &BytesStart<'_>) {
+fn parse_border(e: &BytesStart<'_>) -> Option<Border> {
     let val = attr(e, b"val").unwrap_or_else(|| "single".into());
+    let val = val.to_ascii_lowercase();
     if val == "nil" || val == "none" {
-        let b = None;
-        assign_border(borders, name, b);
-        return;
+        return None;
     }
-    let width = attr_f32(e, b"sz").map(eighths_to_pt).unwrap_or(0.5).max(0.25);
-    let color = attr(e, b"color")
-        .and_then(|c| Rgb::from_hex(&c))
-        .unwrap_or(Rgb { r: 0x60, g: 0x60, b: 0x60 });
-    assign_border(borders, name, Some(Border { width_pt: width, color }));
+    // `w:sz` is in eighths of a point. `sz="6"` is 0.75 pt, not 6 pt.
+    let sz = attr_f32(e, b"sz").unwrap_or(4.0);
+    if sz <= 0.0 {
+        return None;
+    }
+    let width = eighths_to_pt(sz).clamp(0.25, 24.0);
+    Some(Border {
+        width_pt: width,
+        color: border_color(e),
+    })
+}
+
+fn border_color(e: &BytesStart<'_>) -> Rgb {
+    // Theme colour wins over a stale literal. Templates often keep
+    // `w:color="000000"` next to `w:themeColor="background1"`, which is white.
+    if let Some(theme) = attr(e, b"themeColor") {
+        if let Some(mut color) = theme_color(&theme) {
+            if let Some(tint) = attr(e, b"themeTint").and_then(|v| u8::from_str_radix(&v, 16).ok()) {
+                color = tint_color(color, tint);
+            }
+            if let Some(shade) = attr(e, b"themeShade").and_then(|v| u8::from_str_radix(&v, 16).ok()) {
+                color = shade_color(color, shade);
+            }
+            return color;
+        }
+    }
+    match attr(e, b"color") {
+        Some(c) if c.eq_ignore_ascii_case("auto") || c.is_empty() => Rgb::BLACK,
+        Some(c) => Rgb::from_hex(&c).unwrap_or(Rgb::BLACK),
+        None => Rgb::BLACK,
+    }
+}
+
+fn tint_color(color: Rgb, tint: u8) -> Rgb {
+    let t = tint as f32 / 255.0;
+    Rgb {
+        r: (color.r as f32 * t + 255.0 * (1.0 - t)).round() as u8,
+        g: (color.g as f32 * t + 255.0 * (1.0 - t)).round() as u8,
+        b: (color.b as f32 * t + 255.0 * (1.0 - t)).round() as u8,
+    }
+}
+
+fn shade_color(color: Rgb, shade: u8) -> Rgb {
+    let s = shade as f32 / 255.0;
+    Rgb {
+        r: (color.r as f32 * s).round() as u8,
+        g: (color.g as f32 * s).round() as u8,
+        b: (color.b as f32 * s).round() as u8,
+    }
+}
+
+fn set_border(borders: &mut Borders, name: &[u8], e: &BytesStart<'_>) {
+    assign_border(borders, name, parse_border(e));
 }
 
 fn assign_border(borders: &mut Borders, name: &[u8], border: Option<Border>) {
@@ -1318,6 +1516,7 @@ fn capture_drawing(
     embed: &mut Option<String>,
     cx: &mut Option<f32>,
     cy: &mut Option<f32>,
+    rule: &mut Option<Inline>,
 ) {
     match name {
         b"extent" | b"ext" => {
@@ -1338,8 +1537,72 @@ fn capture_drawing(
                 *embed = Some(id);
             }
         }
+        b"rect" | b"line" => {
+            if rule.is_none() {
+                *rule = parse_vml_rule(e);
+            }
+        }
         _ => {}
     }
+}
+
+fn parse_vml_rule(e: &BytesStart<'_>) -> Option<Inline> {
+    let hr = attr(e, b"hr").unwrap_or_default();
+    if hr != "t" && hr != "true" && hr != "1" {
+        return None;
+    }
+    let style = attr(e, b"style").unwrap_or_default();
+    let height = css_len_pt(&style, "height").unwrap_or(1.5).clamp(0.5, 6.0);
+    let width = css_len_pt(&style, "width").filter(|w| *w > 1.0);
+    let width_frac = attr_f32(e, b"hrpct").and_then(|pct| {
+        if pct <= 0.0 {
+            None
+        } else {
+            Some((pct / 1000.0).clamp(0.05, 1.0))
+        }
+    });
+    let align = match attr(e, b"hralign").as_deref() {
+        Some("center") => Align::Center,
+        Some("right") => Align::Right,
+        _ => Align::Left,
+    };
+    let color = attr(e, b"fillcolor")
+        .and_then(|c| Rgb::from_hex(c.trim().trim_start_matches('#')))
+        .unwrap_or(Rgb {
+            r: 0xA0,
+            g: 0xA0,
+            b: 0xA0,
+        });
+    Some(Inline::Rule {
+        color,
+        height_pt: height,
+        width_pt: if width_frac.is_some() { None } else { width },
+        width_frac,
+        align,
+    })
+}
+
+fn css_len_pt(style: &str, key: &str) -> Option<f32> {
+    for part in style.split(';') {
+        let mut kv = part.splitn(2, ':');
+        let k = kv.next()?.trim();
+        let v = kv.next()?.trim();
+        if k != key {
+            continue;
+        }
+        let v = v.trim();
+        if let Some(num) = v.strip_suffix("pt") {
+            return num.trim().parse().ok();
+        }
+        if let Some(num) = v.strip_suffix("px") {
+            return num.trim().parse::<f32>().ok().map(|px| px * 72.0 / 96.0);
+        }
+        if let Some(num) = v.strip_suffix("in") {
+            return num.trim().parse::<f32>().ok().map(|inches| inches * 72.0);
+        }
+        return v.parse().ok();
+    }
+    None
 }
 
 fn bullet_glyph(text: &str, ilvl: u32) -> String {

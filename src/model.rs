@@ -116,6 +116,16 @@ pub enum Inline {
     Tab { props: RunProps },
     Break,
     Image { rel_id: String, width_pt: f32, height_pt: f32 },
+    /// VML horizontal rule (`v:rect` with `o:hr`).
+    Rule {
+        color: Rgb,
+        height_pt: f32,
+        /// `None` spans the paragraph width. `Some` is an explicit length.
+        width_pt: Option<f32>,
+        /// Fraction of the paragraph width, from `o:hrpct` (tenths of a percent).
+        width_frac: Option<f32>,
+        align: Align,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -130,6 +140,15 @@ pub struct ParaProps {
     pub indent_first: f32,
     pub page_break_before: bool,
     pub shading: Option<Rgb>,
+    pub borders: ParaBorders,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ParaBorders {
+    pub top: Option<Border>,
+    pub right: Option<Border>,
+    pub bottom: Option<Border>,
+    pub left: Option<Border>,
 }
 
 impl ParaProps {
@@ -145,6 +164,12 @@ impl ParaProps {
             indent_first: 0.0,
             page_break_before: false,
             shading: None,
+            borders: ParaBorders {
+                top: None,
+                right: None,
+                bottom: None,
+                left: None,
+            },
         }
     }
 }
@@ -169,7 +194,7 @@ impl Paragraph {
                 Inline::Text { text, .. } => s.push_str(text),
                 Inline::Tab { .. } => s.push('\t'),
                 Inline::Break => s.push('\n'),
-                Inline::Image { .. } => {}
+                Inline::Image { .. } | Inline::Rule { .. } => {}
             }
         }
         s
