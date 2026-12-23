@@ -13,15 +13,15 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Icon, Window, WindowId};
 
-use minidocviewer::docx::parse_docx_path;
-use minidocviewer::fonts::FontSystem;
-use minidocviewer::layout::{layout_document, LaidDocument};
-use minidocviewer::model::Document;
-use minidocviewer::chrome::{chrome_layout, hit_chrome, ChromeHit, ChromeView};
-use minidocviewer::render::{
+use chibidoc::docx::parse_docx_path;
+use chibidoc::fonts::FontSystem;
+use chibidoc::layout::{layout_document, LaidDocument};
+use chibidoc::model::Document;
+use chibidoc::chrome::{chrome_layout, hit_chrome, ChromeHit, ChromeView};
+use chibidoc::render::{
     content_height, hit_test_hyperlink, page_at_scroll, render_viewer_frame, FrameParams,
 };
-use minidocviewer::search::{find_hits, SearchHit};
+use chibidoc::search::{find_hits, SearchHit};
 use winit::window::CursorIcon;
 
 const WINDOW_ICON_PNG: &[u8] = include_bytes!("../assets/icon-256.png");
@@ -121,7 +121,7 @@ impl App {
                     .and_then(|s| s.to_str())
                     .unwrap_or("documento.docx");
                 if let Some(w) = &self.window {
-                    w.set_title(&format!("{title} — MiniDocViewer"));
+                    w.set_title(&format!("{title} — ChibiDoc"));
                 }
                 self.loaded = Some(Loaded { path, doc, laid });
                 self.error = None;
@@ -196,8 +196,8 @@ impl App {
         let Some(loaded) = &self.loaded else { return };
         let scale = self.zoom * self.dpi() * (96.0 / 72.0);
         let page_h = loaded.laid.page.height_pt * scale;
-        let gap = minidocviewer::render::PAGE_GAP_PT * scale;
-        let y = minidocviewer::render::VIEW_PAD_PT * scale
+        let gap = chibidoc::render::PAGE_GAP_PT * scale;
+        let y = chibidoc::render::VIEW_PAD_PT * scale
             + hit.page as f32 * (page_h + gap)
             + hit.y * scale;
         let (_, wh) = self.view_size();
@@ -233,7 +233,7 @@ impl App {
             .as_ref()
             .and_then(|l| l.path.file_name())
             .and_then(|s| s.to_str())
-            .unwrap_or("MiniDocViewer")
+            .unwrap_or("ChibiDoc")
             .to_string();
         let page_label = self.current_page_label();
         let zoom_label = format!("{}%", (self.zoom * 100.0).round() as i32);
@@ -465,7 +465,7 @@ impl App {
             .as_ref()
             .and_then(|l| l.path.file_name())
             .and_then(|s| s.to_str())
-            .unwrap_or("MiniDocViewer")
+            .unwrap_or("ChibiDoc")
             .to_string();
         let page_label = self.current_page_label();
         let zoom_label = format!("{}%", (self.zoom * 100.0).round() as i32);
@@ -479,7 +479,7 @@ impl App {
         (title, page_label, zoom_label, empty)
     }
 
-    fn layout_chrome(&self) -> minidocviewer::chrome::ChromeLayout {
+    fn layout_chrome(&self) -> chibidoc::chrome::ChromeLayout {
         let (ww, wh) = self.view_size();
         let (title, page_label, zoom_label, empty) = self.chrome_view_labels();
         let search = if self.search_open {
@@ -596,10 +596,10 @@ impl App {
         let scale = self.zoom * dpi * (96.0 / 72.0);
         let page_w = loaded.laid.page.width_pt * scale;
         let page_h = loaded.laid.page.height_pt * scale;
-        let gap = minidocviewer::render::PAGE_GAP_PT * scale;
+        let gap = chibidoc::render::PAGE_GAP_PT * scale;
         let (ww, _) = self.view_size();
         let page_x = ((ww as f32 - page_w) / 2.0).max(8.0);
-        let mut py = self.content_top() + minidocviewer::render::VIEW_PAD_PT * scale - self.scroll_y;
+        let mut py = self.content_top() + chibidoc::render::VIEW_PAD_PT * scale - self.scroll_y;
         for page in &loaded.laid.pages {
             if y >= py && y <= py + page_h && x >= page_x && x <= page_x + page_w {
                 let lx = (x - page_x) / scale;
@@ -620,7 +620,7 @@ impl ApplicationHandler for App {
             return;
         }
         let mut attrs = Window::default_attributes()
-            .with_title("MiniDocViewer")
+            .with_title("ChibiDoc")
             .with_inner_size(LogicalSize::new(1100.0, 800.0))
             .with_min_inner_size(LogicalSize::new(480.0, 320.0));
         if let Some(icon) = window_icon() {

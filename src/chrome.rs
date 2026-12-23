@@ -491,7 +491,7 @@ fn draw_empty_contents(
     let iy = layout.empty_card.y + 28.0 * dpi;
     blit_mascot(frame, ix, iy, icon);
 
-    let title = "MiniDocViewer";
+    let title = "ChibiDoc";
     let tw = fonts.measure(Face::Sans, title, 20.0 * dpi);
     draw_text(
         frame,

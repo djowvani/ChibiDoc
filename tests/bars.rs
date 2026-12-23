@@ -1,10 +1,10 @@
 use std::io::Write;
 
-use minidocviewer::docx::parse_docx_bytes;
-use minidocviewer::fonts::FontSystem;
-use minidocviewer::layout::{layout_document, LaidItem};
-use minidocviewer::model::{Block, Inline};
-use minidocviewer::render::render_page;
+use chibidoc::docx::parse_docx_bytes;
+use chibidoc::fonts::FontSystem;
+use chibidoc::layout::{layout_document, LaidItem};
+use chibidoc::model::{Block, Inline};
+use chibidoc::render::render_page;
 
 fn docx_with(body: &str) -> Vec<u8> {
     let xml = format!(
@@ -299,7 +299,7 @@ fn vml_horizontal_rule_is_a_thin_line() {
     };
     let (height, color) = rule.expect("horizontal rule");
     assert!((height - 1.5).abs() < 0.01, "rule height {height}");
-    assert_eq!(color, minidocviewer::model::Rgb::BLACK);
+    assert_eq!(color, chibidoc::model::Rgb::BLACK);
 
     let page = render(
         r##"<w:p><w:r><w:pict>

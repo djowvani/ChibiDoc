@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
-    println!("cargo:rerun-if-changed=assets/minidocviewer.ico");
-    println!("cargo:rerun-if-changed=assets/minidocviewer.rc");
+    println!("cargo:rerun-if-changed=assets/chibidoc.ico");
+    println!("cargo:rerun-if-changed=assets/chibidoc.rc");
     println!("cargo:rerun-if-changed=build.rs");
 
     if env::var("CARGO_CFG_TARGET_OS").unwrap_or_default() != "windows" {
@@ -13,7 +13,7 @@ fn main() {
 
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let obj = out.join("minidocviewer-res.o");
+    let obj = out.join("chibidoc-res.o");
     let windres = if env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default() == "gnu" {
         "x86_64-w64-mingw32-windres"
     } else {
@@ -22,7 +22,7 @@ fn main() {
 
     let status = Command::new(windres)
         .current_dir(manifest.join("assets"))
-        .arg("minidocviewer.rc")
+        .arg("chibidoc.rc")
         .args(["-O", "coff", "-o"])
         .arg(&obj)
         .status()

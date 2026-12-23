@@ -1,5 +1,5 @@
-use minidocviewer::chrome::{chrome_layout, hit_chrome, ChromeHit, ChromeView};
-use minidocviewer::fonts::FontSystem;
+use chibidoc::chrome::{chrome_layout, hit_chrome, ChromeHit, ChromeView};
+use chibidoc::fonts::FontSystem;
 
 fn view<'a>(search: Option<&'a str>, empty: bool) -> ChromeView<'a> {
     ChromeView {

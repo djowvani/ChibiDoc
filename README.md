@@ -1,6 +1,6 @@
-# MiniDocViewer
+# ChibiDoc
 
-MiniDocViewer is a native, ultra-lightweight `.docx` reader for Windows, written in Rust.
+ChibiDoc is a native, ultra-lightweight `.docx` reader for Windows, written in Rust.
 
 It opens a Word document and shows the pages immediately, in the same spirit as a PDF reader such as SumatraPDF: fast startup, low memory use, and a single `.exe` with no Electron, WebView2, LibreOffice, or Microsoft Word.
 
@@ -33,33 +33,33 @@ It opens a Word document and shows the pages immediately, in the same spirit as 
 A file can also be opened from the command line:
 
 ```bat
-MiniDocViewer.exe C:\path\document.docx
+ChibiDoc.exe C:\path\document.docx
 ```
 
-Windows passes that same argument when a `.docx` file is opened with MiniDocViewer.
+Windows passes that same argument when a `.docx` file is opened with ChibiDoc.
 
 ## Install from the release ZIP
 
-1. Download `MiniDocViewer-v0.1.0-windows-x64.zip`.
+1. Download `ChibiDoc-v0.1.0-windows-x64.zip`.
 2. Extract it to any folder. No installer and no administrator rights are required.
-3. Run `MiniDocViewer.exe`, or drag a `.docx` file onto it.
+3. Run `ChibiDoc.exe`, or drag a `.docx` file onto it.
 
 The release build uses the Windows GUI subsystem, so opening a document does not flash a console window.
 
-### Open `.docx` files with MiniDocViewer
+### Open `.docx` files with ChibiDoc
 
 Windows 10 and 11 protect the default-app choice with a user hash, so a script cannot silently replace Word. The ZIP includes two double-click scripts that work from whatever folder you extracted:
 
-- `Set-As-Default-DOCX.bat` registers `MiniDocViewer.exe` for the current user, using the copy sitting next to the script.
+- `Set-As-Default-DOCX.bat` registers `ChibiDoc.exe` for the current user, using the copy sitting next to the script.
 - `Remove-Default-DOCX.bat` removes that registration.
 
 After registering, if a `.docx` still opens in another program:
 
 1. Right-click the `.docx` file.
 2. Choose **Open with** → **Choose another app**.
-3. Select **MiniDocViewer** and tick **Always use this app**.
+3. Select **ChibiDoc** and tick **Always use this app**.
 
-You can also choose MiniDocViewer under **Settings → Apps → Default apps**.
+You can also choose ChibiDoc under **Settings → Apps → Default apps**.
 
 ## Build from source
 
@@ -78,10 +78,10 @@ cargo build --release
 The executable is written to:
 
 ```text
-target\release\MiniDocViewer.exe
+target\release\ChibiDoc.exe
 ```
 
-The Windows build embeds `assets/minidocviewer.ico` in the executable, so Explorer, Alt+Tab, and Open with show the application icon.
+The Windows build embeds `assets/chibidoc.ico` in the executable, so Explorer, Alt+Tab, and Open with show the application icon.
 
 ### Cross-compile from Linux
 
@@ -91,7 +91,7 @@ rustup target add x86_64-pc-windows-gnu
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
-The `.exe` is written to `target/x86_64-pc-windows-gnu/release/MiniDocViewer.exe`.
+The `.exe` is written to `target/x86_64-pc-windows-gnu/release/ChibiDoc.exe`.
 
 The release profile uses `lto`, `strip`, `codegen-units = 1`, and `opt-level = 3`.
 

@@ -1,5 +1,5 @@
 [package]
-name = "minidocviewer"
+name = "chibidoc"
 version = "0.1.0"
 edition = "2021"
 description = "Ultra-lightweight native .docx viewer for Windows"
@@ -8,11 +8,11 @@ publish = false
 build = "build.rs"
 
 [lib]
-name = "minidocviewer"
+name = "chibidoc"
 path = "src/lib.rs"
 
 [[bin]]
-name = "MiniDocViewer"
+name = "ChibiDoc"
 path = "src/main.rs"
 
 [dependencies]

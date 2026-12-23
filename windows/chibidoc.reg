@@ -1,0 +1,25 @@
+Windows Registry Editor Version 5.00
+
+; Ajuste o caminho abaixo para o local real do ChibiDoc.exe
+; Depois, no Windows 10/11, confirme o padrão em Configurações > Aplicativos padrão.
+
+[HKEY_CURRENT_USER\Software\Classes\ChibiDoc.Document]
+@="Documento Word (ChibiDoc)"
+
+[HKEY_CURRENT_USER\Software\Classes\ChibiDoc.Document\DefaultIcon]
+@="C:\\ChibiDoc\\ChibiDoc.exe,0"
+
+[HKEY_CURRENT_USER\Software\Classes\ChibiDoc.Document\shell\open\command]
+@="\"C:\\ChibiDoc\\ChibiDoc.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\.docx\OpenWithProgids]
+"ChibiDoc.Document"=""
+
+[HKEY_CURRENT_USER\Software\Classes\Applications\ChibiDoc.exe]
+"FriendlyAppName"="ChibiDoc"
+
+[HKEY_CURRENT_USER\Software\Classes\Applications\ChibiDoc.exe\shell\open\command]
+@="\"C:\\ChibiDoc\\ChibiDoc.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\Applications\ChibiDoc.exe\SupportedTypes]
+".docx"=""

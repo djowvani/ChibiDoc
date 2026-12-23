@@ -1,11 +1,11 @@
 use std::io::{Cursor, Write};
 
 use image::{ImageBuffer, Rgb};
-use minidocviewer::docx::parse_docx_bytes;
-use minidocviewer::fonts::FontSystem;
-use minidocviewer::layout::{layout_document, LaidItem};
-use minidocviewer::model::{Block, Inline};
-use minidocviewer::render::render_page;
+use chibidoc::docx::parse_docx_bytes;
+use chibidoc::fonts::FontSystem;
+use chibidoc::layout::{layout_document, LaidItem};
+use chibidoc::model::{Block, Inline};
+use chibidoc::render::render_page;
 
 fn png_bytes(width: u32, height: u32, color: [u8; 3]) -> Vec<u8> {
     let img: ImageBuffer<Rgb<u8>, Vec<u8>> =
@@ -79,7 +79,7 @@ fn drawing(rel: &str, cx: i64, cy: i64, behind: bool) -> String {
     )
 }
 
-fn image_inlines(doc: &minidocviewer::model::Document) -> Vec<(f32, f32)> {
+fn image_inlines(doc: &chibidoc::model::Document) -> Vec<(f32, f32)> {
     let mut out = Vec::new();
     for block in &doc.blocks {
         if let Block::Paragraph(p) = block {

@@ -6,11 +6,11 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-use minidocviewer::docx::parse_docx_path;
-use minidocviewer::fonts::FontSystem;
-use minidocviewer::layout::layout_document;
-use minidocviewer::render::{render_page, render_viewer_frame, FrameParams};
-use minidocviewer::search::find_hits;
+use chibidoc::docx::parse_docx_path;
+use chibidoc::fonts::FontSystem;
+use chibidoc::layout::layout_document;
+use chibidoc::render::{render_page, render_viewer_frame, FrameParams};
+use chibidoc::search::find_hits;
 
 fn main() {
     let mut args: Vec<String> = env::args().skip(1).collect();
@@ -59,8 +59,8 @@ fn main() {
 
 fn print_help() {
     println!(
-        "MiniDocViewer — leitor leve de arquivos .docx\n\n\
-         Uso:\n  MiniDocViewer [arquivo.docx]\n  MiniDocViewer --screenshot saida.png arquivo.docx\n  MiniDocViewer --export-pages pasta arquivo.docx\n\n\
+        "ChibiDoc — leitor leve de arquivos .docx\n\n\
+         Uso:\n  ChibiDoc [arquivo.docx]\n  ChibiDoc --screenshot saida.png arquivo.docx\n  ChibiDoc --export-pages pasta arquivo.docx\n\n\
          Atalhos: Ctrl+O abrir, Ctrl+F buscar, Ctrl+/-/0 zoom, Ctrl+roda zoom,\n\
          PageUp/PageDown, Home/End, setas."
     );
@@ -80,7 +80,7 @@ fn write_screenshot(input: Option<&str>, out: &str) -> Result<(), String> {
             .to_string();
         (Some(laid), Some(doc), hits, title)
     } else {
-        (None, None, Vec::new(), "MiniDocViewer".into())
+        (None, None, Vec::new(), "ChibiDoc".into())
     };
 
     let page_label = laid
