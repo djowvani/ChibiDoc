@@ -4,7 +4,7 @@ Windows Registry Editor Version 5.00
 ; Depois, no Windows 10/11, confirme o padrão em Configurações > Aplicativos padrão.
 
 [HKEY_CURRENT_USER\Software\Classes\ChibiDoc.Document]
-@="Documento Word (ChibiDoc)"
+@="Documento (ChibiDoc)"
 
 [HKEY_CURRENT_USER\Software\Classes\ChibiDoc.Document\DefaultIcon]
 @="C:\\ChibiDoc\\ChibiDoc.exe,0"
@@ -15,6 +15,18 @@ Windows Registry Editor Version 5.00
 [HKEY_CURRENT_USER\Software\Classes\.docx\OpenWithProgids]
 "ChibiDoc.Document"=""
 
+[HKEY_CURRENT_USER\Software\Classes\.odt\OpenWithProgids]
+"ChibiDoc.Document"=""
+
+[HKEY_CURRENT_USER\Software\Classes\.rtf\OpenWithProgids]
+"ChibiDoc.Document"=""
+
+[HKEY_CURRENT_USER\Software\Classes\.md\OpenWithProgids]
+"ChibiDoc.Document"=""
+
+[HKEY_CURRENT_USER\Software\Classes\.doc\OpenWithProgids]
+"ChibiDoc.Document"=""
+
 [HKEY_CURRENT_USER\Software\Classes\Applications\ChibiDoc.exe]
 "FriendlyAppName"="ChibiDoc"
 
@@ -23,3 +35,21 @@ Windows Registry Editor Version 5.00
 
 [HKEY_CURRENT_USER\Software\Classes\Applications\ChibiDoc.exe\SupportedTypes]
 ".docx"=""
+".odt"=""
+".rtf"=""
+".md"=""
+".doc"=""
+
+[HKEY_CURRENT_USER\Software\ChibiDoc\Capabilities]
+"ApplicationName"="ChibiDoc"
+"ApplicationDescription"="Leitor leve de documentos .docx, .odt, .rtf, .md e .doc"
+
+[HKEY_CURRENT_USER\Software\ChibiDoc\Capabilities\FileAssociations]
+".docx"="ChibiDoc.Document"
+".odt"="ChibiDoc.Document"
+".rtf"="ChibiDoc.Document"
+".md"="ChibiDoc.Document"
+".doc"="ChibiDoc.Document"
+
+[HKEY_CURRENT_USER\Software\RegisteredApplications]
+"ChibiDoc"="Software\\ChibiDoc\\Capabilities"

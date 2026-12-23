@@ -6,7 +6,7 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-use chibidoc::docx::parse_docx_path;
+use chibidoc::load::parse_document_path;
 use chibidoc::fonts::FontSystem;
 use chibidoc::layout::layout_document;
 use chibidoc::render::{render_page, render_viewer_frame, FrameParams};
@@ -59,8 +59,9 @@ fn main() {
 
 fn print_help() {
     println!(
-        "ChibiDoc — leitor leve de arquivos .docx\n\n\
-         Uso:\n  ChibiDoc [arquivo.docx]\n  ChibiDoc --screenshot saida.png arquivo.docx\n  ChibiDoc --export-pages pasta arquivo.docx\n\n\
+        "ChibiDoc — leitor leve de documentos\n\n\
+         Uso:\n  ChibiDoc [arquivo]\n  ChibiDoc --screenshot saida.png arquivo\n  ChibiDoc --export-pages pasta arquivo\n\n\
+         Formatos: .docx .odt .rtf .md .doc\n\n\
          Atalhos: Ctrl+O abrir, Ctrl+F buscar, Ctrl+/-/0 zoom, Ctrl+roda zoom,\n\
          PageUp/PageDown, Home/End, setas."
     );
@@ -70,13 +71,13 @@ fn write_screenshot(input: Option<&str>, out: &str) -> Result<(), String> {
     let fonts = FontSystem::load();
     let mut cache = std::collections::HashMap::new();
     let (laid, doc, hits, title) = if let Some(path) = input {
-        let doc = parse_docx_path(path).map_err(|e| e.to_string())?;
+        let doc = parse_document_path(path).map_err(|e| e.to_string())?;
         let laid = layout_document(&doc, &fonts);
         let hits = find_hits(&laid, "");
         let title = PathBuf::from(path)
             .file_name()
             .and_then(|s| s.to_str())
-            .unwrap_or("documento.docx")
+            .unwrap_or("documento")
             .to_string();
         (Some(laid), Some(doc), hits, title)
     } else {
@@ -88,7 +89,7 @@ fn write_screenshot(input: Option<&str>, out: &str) -> Result<(), String> {
         .map(|l| format!("1 / {}", l.pages.len()))
         .unwrap_or_else(|| "—".into());
     let empty = if laid.is_none() {
-        Some("Arraste um arquivo .docx para cá ou pressione Ctrl+O")
+        Some("Arraste .docx, .odt, .rtf, .md ou .doc para cá ou pressione Ctrl+O")
     } else {
         None
     };
@@ -123,9 +124,9 @@ fn write_screenshot(input: Option<&str>, out: &str) -> Result<(), String> {
 }
 
 fn export_pages(input: Option<&str>, dir: &str) -> Result<(), String> {
-    let path = input.ok_or_else(|| "informe o arquivo .docx".to_string())?;
+    let path = input.ok_or_else(|| "informe o arquivo".to_string())?;
     let fonts = FontSystem::load();
-    let doc = parse_docx_path(path).map_err(|e| e.to_string())?;
+    let doc = parse_document_path(path).map_err(|e| e.to_string())?;
     let laid = layout_document(&doc, &fonts);
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let scale = 96.0 / 72.0;

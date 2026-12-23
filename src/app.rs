@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::num::NonZeroU32;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Icon, Window, WindowId};
 
-use chibidoc::docx::parse_docx_path;
+use chibidoc::load::{is_supported_path, parse_document_path};
 use chibidoc::fonts::FontSystem;
 use chibidoc::layout::{layout_document, LaidDocument};
 use chibidoc::model::Document;
@@ -113,13 +113,13 @@ impl App {
     }
 
     fn open_path(&mut self, path: PathBuf) {
-        match parse_docx_path(&path) {
+        match parse_document_path(&path) {
             Ok(doc) => {
                 let laid = layout_document(&doc, &self.fonts);
                 let title = path
                     .file_name()
                     .and_then(|s| s.to_str())
-                    .unwrap_or("documento.docx");
+                    .unwrap_or("documento");
                 if let Some(w) = &self.window {
                     w.set_title(&format!("{title} — ChibiDoc"));
                 }
@@ -240,7 +240,7 @@ impl App {
         let empty = if let Some(err) = &self.error {
             Some(err.as_str())
         } else if self.loaded.is_none() {
-            Some("Arraste um arquivo .docx para cá ou pressione Ctrl+O")
+            Some("Arraste .docx, .odt, .rtf, .md ou .doc para cá ou pressione Ctrl+O")
         } else {
             None
         };
@@ -451,8 +451,16 @@ impl App {
 
     fn open_dialog(&mut self) {
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Documento Word", &["docx"])
-            .set_title("Abrir arquivo .docx")
+            .add_filter(
+                "Documentos suportados",
+                &["docx", "odt", "rtf", "md", "markdown", "doc"],
+            )
+            .add_filter("Word", &["docx", "doc"])
+            .add_filter("OpenDocument", &["odt"])
+            .add_filter("Rich Text", &["rtf"])
+            .add_filter("Markdown", &["md", "markdown"])
+            .add_filter("Todos os arquivos", &["*"])
+            .set_title("Abrir documento")
             .pick_file()
         {
             self.open_path(path);
@@ -472,7 +480,7 @@ impl App {
         let empty = if let Some(err) = &self.error {
             Some(err.clone())
         } else if self.loaded.is_none() {
-            Some("Arraste um arquivo .docx para cá ou pressione Ctrl+O".into())
+            Some("Arraste .docx, .odt, .rtf, .md ou .doc para cá ou pressione Ctrl+O".into())
         } else {
             None
         };
@@ -709,20 +717,13 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::DroppedFile(path) => {
-                if is_docx(&path) {
+                if is_supported_path(&path) {
                     self.open_path(path);
                 }
             }
             _ => {}
         }
     }
-}
-
-fn is_docx(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case("docx"))
-        .unwrap_or(false)
 }
 
 fn open_url(url: &str) {

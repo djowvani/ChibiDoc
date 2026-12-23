@@ -234,7 +234,7 @@ pub fn chrome_layout(view: &ChromeView<'_>, fonts: &FontSystem) -> ChromeLayout 
         w: card_w,
         h: card_h,
     };
-    let open_label_w = fonts.measure(Face::Sans, "Abrir arquivo .docx", text) + 28.0 * dpi;
+    let open_label_w = fonts.measure(Face::Sans, "Abrir arquivo", text) + 28.0 * dpi;
     let empty_open = Rect {
         x: empty_card.x + (empty_card.w - open_label_w) * 0.5,
         y: empty_card.y + empty_card.h - 78.0 * dpi,
@@ -506,7 +506,7 @@ fn draw_empty_contents(
 
     let hint = view
         .empty_message
-        .unwrap_or("Abra um arquivo .docx ou arraste-o para esta janela")
+        .unwrap_or("Abra um documento ou arraste-o para esta janela")
         .replace('\n', " ");
     let shown = ellipsize(fonts, &hint, 13.0 * dpi, layout.empty_card.w - 40.0 * dpi);
     let hw = fonts.measure(Face::Sans, &shown, 13.0 * dpi);
@@ -525,7 +525,7 @@ fn draw_empty_contents(
         frame,
         fonts,
         layout.empty_open,
-        "Abrir arquivo .docx",
+        "Abrir arquivo",
         view,
         ChromeHit::EmptyOpen,
         dpi,

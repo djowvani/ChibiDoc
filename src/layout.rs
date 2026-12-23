@@ -1,8 +1,6 @@
 use crate::fonts::{Face, FontSystem};
 use crate::model::*;
 
-const PX_PER_PT_AT_LAYOUT: f32 = 1.0; // layout is performed in points
-
 #[derive(Clone, Debug)]
 pub struct LaidDocument {
     pub page: PageSetup,
@@ -178,21 +176,35 @@ impl<'a> LayoutEngine<'a> {
         }
 
         let block_top = self.cursor_y;
+        // Lists without a hanging indent still need a gutter so the marker is not
+        // painted underneath the first character of the item.
+        let list_gutter = if para.list_marker.is_some()
+            && para.list_marker_props.is_some()
+            && para.props.indent_first >= 0.0
+        {
+            lines
+                .first()
+                .and_then(|line| line.marker.as_ref().map(|(_, _, mw)| (*mw + 6.0).max(14.0)))
+                .unwrap_or(18.0)
+        } else {
+            0.0
+        };
         for (i, line) in lines.iter().enumerate() {
             if paginate {
                 self.ensure_space(line.height);
             }
             let first = i == 0;
-            let body_x = x + para.props.indent_left;
+            let indent_x = x + para.props.indent_left;
+            let body_x = indent_x + list_gutter;
             // Hanging lists keep the marker in the gutter and start text at the body indent.
             let mut line_x = body_x;
             if first && para.list_marker.is_none() {
                 line_x += para.props.indent_first;
             }
             let line_avail = if first && para.list_marker.is_none() {
-                (avail - para.props.indent_first).max(8.0)
+                (avail - para.props.indent_first - list_gutter).max(8.0)
             } else {
-                avail
+                (avail - list_gutter).max(8.0)
             };
 
             let extra = (line_avail - line.width).max(0.0);
@@ -217,7 +229,11 @@ impl<'a> LayoutEngine<'a> {
                 if let Some((marker, props, mw)) = &line.marker {
                     let face = Face::Sans;
                     let baseline = cursor_y + line.ascent;
-                    let mx = body_x + para.props.indent_first.min(0.0);
+                    let mx = if list_gutter > 0.0 {
+                        indent_x
+                    } else {
+                        indent_x + para.props.indent_first.min(0.0)
+                    };
                     self.current_items().push(LaidItem::Text {
                         x: mx,
                         y: baseline,
@@ -386,7 +402,7 @@ impl<'a> LayoutEngine<'a> {
 
         if let (Some(marker), Some(props)) = (&para.list_marker, &para.list_marker_props) {
             let face = self.fonts.face_for(&props.font, props.bold, props.italic);
-            let mw = self.fonts.measure(face, marker, props.size_pt * PX_PER_PT_AT_LAYOUT);
+            let mw = self.fonts.measure(face, marker, props.size_pt);
             current.marker = Some((marker.clone(), props.clone(), mw));
         }
 
