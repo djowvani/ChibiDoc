@@ -211,7 +211,7 @@ fn draw_page_items(
     }
 }
 
-fn draw_text(
+pub(crate) fn draw_text(
     pixmap: &mut Pixmap,
     fonts: &FontSystem,
     face: crate::fonts::Face,
@@ -392,10 +392,14 @@ pub struct FrameParams<'a> {
     pub page_label: &'a str,
     pub zoom_label: &'a str,
     pub search_query: Option<&'a str>,
+    pub search_hits: usize,
+    pub search_active: usize,
     pub empty_message: Option<&'a str>,
     pub scroll_y: f32,
     pub zoom: f32,
     pub dpi: f32,
+    pub hover: Option<crate::chrome::ChromeHit>,
+    pub pressed: Option<crate::chrome::ChromeHit>,
 }
 
 pub fn render_viewer_frame(
@@ -408,185 +412,70 @@ pub fn render_viewer_frame(
     page_cache: &mut HashMap<(usize, u32), Pixmap>,
 ) -> Pixmap {
     let mut frame = Pixmap::new(params.width.max(1), params.height.max(1)).unwrap();
-    frame.fill(Color::from_rgba8(82, 86, 89, 255));
+    let (cr, cg, cb) = crate::chrome::CANVAS;
+    frame.fill(Color::from_rgba8(cr, cg, cb, 255));
 
-    let toolbar_h = (36.0 * params.dpi).round() as u32;
-    draw_toolbar(&mut frame, fonts, params, toolbar_h);
-
-    if let Some(msg) = params.empty_message {
-        draw_centered_message(&mut frame, fonts, msg, toolbar_h, params.dpi);
-        return frame;
-    }
-
-    let (Some(laid), Some(doc)) = (laid, doc) else {
-        draw_centered_message(
-            &mut frame,
-            fonts,
-            "Arraste um arquivo .docx para cá ou pressione Ctrl+O",
-            toolbar_h,
-            params.dpi,
-        );
-        return frame;
+    let view = crate::chrome::ChromeView {
+        width: params.width,
+        height: params.height,
+        dpi: params.dpi,
+        title: params.title,
+        page_label: params.page_label,
+        zoom_label: params.zoom_label,
+        search_query: params.search_query,
+        search_hits: params.search_hits,
+        search_active: params.search_active,
+        empty: params.empty_message.is_some() || laid.is_none() || doc.is_none(),
+        empty_message: params.empty_message,
+        hover: params.hover,
+        pressed: params.pressed,
     };
+    let layout = crate::chrome::chrome_layout(&view, fonts);
 
-    let scale = params.zoom * params.dpi * (96.0 / 72.0);
-    let page_w = laid.page.width_pt * scale;
-    let page_h = laid.page.height_pt * scale;
-    let gap = PAGE_GAP_PT * scale;
-    let view_top = toolbar_h as f32;
-    let view_h = params.height as f32 - view_top;
-
-    let mut y = view_top + VIEW_PAD_PT * scale - params.scroll_y;
-    for (i, _) in laid.pages.iter().enumerate() {
-        let page_bottom = y + page_h;
-        if page_bottom >= view_top - 40.0 && y <= view_top + view_h + 40.0 {
-            let key = (i, (scale * 100.0).round() as u32);
-            if !page_cache.contains_key(&key) {
-                if let Some(px) = render_page(laid, i, doc, fonts, scale, hits, active_hit) {
-                    page_cache.insert(key, px);
+    if let (Some(laid), Some(doc)) = (laid, doc) {
+        if params.empty_message.is_none() {
+            let scale = params.zoom * params.dpi * (96.0 / 72.0);
+            let page_w = laid.page.width_pt * scale;
+            let page_h = laid.page.height_pt * scale;
+            let gap = PAGE_GAP_PT * scale;
+            let radius = 4.0 * params.dpi;
+            let mut y = layout.content_top + VIEW_PAD_PT * scale - params.scroll_y;
+            for (i, _) in laid.pages.iter().enumerate() {
+                let page_bottom = y + page_h;
+                if page_bottom >= -40.0 && y <= params.height as f32 + 40.0 {
+                    let key = (i, (scale * 100.0).round() as u32);
+                    if !page_cache.contains_key(&key) {
+                        if let Some(px) = render_page(laid, i, doc, fonts, scale, hits, active_hit) {
+                            page_cache.insert(key, px);
+                        }
+                    }
+                    if let Some(px) = page_cache.get(&key) {
+                        let x = ((params.width as f32 - page_w) / 2.0).max(8.0);
+                        crate::chrome::draw_page_shadow(
+                            &mut frame,
+                            x,
+                            y,
+                            page_w,
+                            page_h,
+                            radius,
+                            params.dpi,
+                        );
+                        crate::chrome::blit_rounded_page(
+                            &mut frame,
+                            px,
+                            x.round() as i32,
+                            y.round() as i32,
+                            radius,
+                        );
+                    }
                 }
-            }
-            if let Some(px) = page_cache.get(&key) {
-                let x = ((params.width as f32 - page_w) / 2.0).max(8.0);
-                // shadow
-                fill_rect(
-                    &mut frame,
-                    x + 3.0 * params.dpi,
-                    y + 4.0 * params.dpi,
-                    page_w,
-                    page_h,
-                    Rgb {
-                        r: 40,
-                        g: 42,
-                        b: 44,
-                    },
-                );
-                blit_pixmap(&mut frame, px, x.round() as i32, y.round() as i32);
+                y += page_h + gap;
             }
         }
-        y += page_h + gap;
     }
 
+    crate::chrome::draw_chrome(&mut frame, fonts, &view, &layout);
     frame
-}
-
-fn draw_toolbar(frame: &mut Pixmap, fonts: &FontSystem, params: &FrameParams<'_>, toolbar_h: u32) {
-    fill_rect(
-        frame,
-        0.0,
-        0.0,
-        params.width as f32,
-        toolbar_h as f32,
-        Rgb {
-            r: 245,
-            g: 246,
-            b: 247,
-        },
-    );
-    fill_rect(
-        frame,
-        0.0,
-        toolbar_h as f32 - 1.0,
-        params.width as f32,
-        1.0,
-        Rgb {
-            r: 210,
-            g: 212,
-            b: 214,
-        },
-    );
-
-    let dpi = params.dpi;
-    let size = 13.0 * dpi;
-    let baseline = toolbar_h as f32 * 0.68;
-    let ink = Rgb {
-        r: 40,
-        g: 42,
-        b: 45,
-    };
-    draw_text(
-        frame,
-        fonts,
-        crate::fonts::Face::Sans,
-        "Abrir",
-        12.0 * dpi,
-        baseline,
-        size,
-        ink,
-    );
-    draw_text(
-        frame,
-        fonts,
-        crate::fonts::Face::Sans,
-        params.title,
-        64.0 * dpi,
-        baseline,
-        size,
-        Rgb {
-            r: 70,
-            g: 74,
-            b: 78,
-        },
-    );
-
-    let right = params.width as f32 - 12.0 * dpi;
-    let zoom = format!("{}   {}   −  +   Ajustar", params.page_label, params.zoom_label);
-    let zw = fonts.measure(crate::fonts::Face::Sans, &zoom, size);
-    draw_text(
-        frame,
-        fonts,
-        crate::fonts::Face::Sans,
-        &zoom,
-        (right - zw).max(200.0 * dpi),
-        baseline,
-        size,
-        ink,
-    );
-
-    if let Some(q) = params.search_query {
-        let label = format!("Busca: {q}");
-        draw_text(
-            frame,
-            fonts,
-            crate::fonts::Face::Sans,
-            &label,
-            64.0 * dpi,
-            baseline,
-            size,
-            Rgb {
-                r: 20,
-                g: 90,
-                b: 160,
-            },
-        );
-    }
-}
-
-fn draw_centered_message(
-    frame: &mut Pixmap,
-    fonts: &FontSystem,
-    msg: &str,
-    toolbar_h: u32,
-    dpi: f32,
-) {
-    let size = 16.0 * dpi;
-    let w = fonts.measure(crate::fonts::Face::Sans, msg, size);
-    let x = ((frame.width() as f32 - w) / 2.0).max(16.0);
-    let y = toolbar_h as f32 + (frame.height() as f32 - toolbar_h as f32) / 2.0;
-    draw_text(
-        frame,
-        fonts,
-        crate::fonts::Face::Sans,
-        msg,
-        x,
-        y,
-        size,
-        Rgb {
-            r: 230,
-            g: 232,
-            b: 234,
-        },
-    );
 }
 
 pub fn blit_pixmap(dst: &mut Pixmap, src: &Pixmap, dx: i32, dy: i32) {

@@ -17,12 +17,13 @@ use minidocviewer::docx::parse_docx_path;
 use minidocviewer::fonts::FontSystem;
 use minidocviewer::layout::{layout_document, LaidDocument};
 use minidocviewer::model::Document;
+use minidocviewer::chrome::{chrome_layout, hit_chrome, ChromeHit, ChromeView};
 use minidocviewer::render::{
     content_height, hit_test_hyperlink, page_at_scroll, render_viewer_frame, FrameParams,
 };
 use minidocviewer::search::{find_hits, SearchHit};
+use winit::window::CursorIcon;
 
-const TOOLBAR_H: f32 = 36.0;
 const WINDOW_ICON_PNG: &[u8] = include_bytes!("../assets/icon-256.png");
 
 fn window_icon() -> Option<Icon> {
@@ -65,6 +66,8 @@ struct App {
     active_hit: usize,
     page_cache: HashMap<(usize, u32), Pixmap>,
     pending_open: Option<PathBuf>,
+    hover: Option<ChromeHit>,
+    pressed: Option<ChromeHit>,
 }
 
 impl App {
@@ -87,6 +90,8 @@ impl App {
             active_hit: 0,
             page_cache: HashMap::new(),
             pending_open: initial,
+            hover: None,
+            pressed: None,
         }
     }
 
@@ -166,7 +171,7 @@ impl App {
             return;
         };
         let (_, wh) = self.view_size();
-        let view_h = (wh as f32 - TOOLBAR_H * self.dpi()).max(1.0);
+        let view_h = (wh as f32 - self.content_top()).max(1.0);
         let max = (content_height(&loaded.laid, self.zoom, self.dpi()) - view_h).max(0.0);
         self.scroll_y = self.scroll_y.clamp(0.0, max);
     }
@@ -196,7 +201,7 @@ impl App {
             + hit.page as f32 * (page_h + gap)
             + hit.y * scale;
         let (_, wh) = self.view_size();
-        let view_h = (wh as f32 - TOOLBAR_H * self.dpi()).max(1.0);
+        let view_h = (wh as f32 - self.content_top()).max(1.0);
         self.scroll_y = (y - view_h * 0.3).max(0.0);
         self.clamp_scroll();
     }
@@ -264,10 +269,14 @@ impl App {
                 page_label: &page_label,
                 zoom_label: &zoom_label,
                 search_query: search,
+                search_hits: self.hits.len(),
+                search_active: self.active_hit,
                 empty_message: empty,
                 scroll_y: self.scroll_y,
                 zoom: self.zoom,
                 dpi,
+                hover: self.hover,
+                pressed: self.pressed,
             },
             &mut self.page_cache,
         );
@@ -386,7 +395,7 @@ impl App {
 
         let page_step = {
             let (_, wh) = self.view_size();
-            (wh as f32 - TOOLBAR_H * self.dpi()) * 0.9
+            (wh as f32 - self.content_top()) * 0.9
         };
         match &event.logical_key {
             Key::Named(NamedKey::PageDown) | Key::Named(NamedKey::Space) if !self.search_open => {
@@ -450,31 +459,136 @@ impl App {
         }
     }
 
-    fn on_click(&mut self) {
-        let dpi = self.dpi();
-        let x = self.cursor.x as f32;
-        let y = self.cursor.y as f32;
-        if y <= TOOLBAR_H * dpi {
-            if x < 56.0 * dpi {
-                self.open_dialog();
-                return;
+    fn chrome_view_labels(&self) -> (String, String, String, Option<String>) {
+        let title = self
+            .loaded
+            .as_ref()
+            .and_then(|l| l.path.file_name())
+            .and_then(|s| s.to_str())
+            .unwrap_or("MiniDocViewer")
+            .to_string();
+        let page_label = self.current_page_label();
+        let zoom_label = format!("{}%", (self.zoom * 100.0).round() as i32);
+        let empty = if let Some(err) = &self.error {
+            Some(err.clone())
+        } else if self.loaded.is_none() {
+            Some("Arraste um arquivo .docx para cá ou pressione Ctrl+O".into())
+        } else {
+            None
+        };
+        (title, page_label, zoom_label, empty)
+    }
+
+    fn layout_chrome(&self) -> minidocviewer::chrome::ChromeLayout {
+        let (ww, wh) = self.view_size();
+        let (title, page_label, zoom_label, empty) = self.chrome_view_labels();
+        let search = if self.search_open {
+            Some(self.search_query.as_str())
+        } else {
+            None
+        };
+        let view = ChromeView {
+            width: ww,
+            height: wh,
+            dpi: self.dpi(),
+            title: &title,
+            page_label: &page_label,
+            zoom_label: &zoom_label,
+            search_query: search,
+            search_hits: self.hits.len(),
+            search_active: self.active_hit,
+            empty: empty.is_some(),
+            empty_message: empty.as_deref(),
+            hover: self.hover,
+            pressed: self.pressed,
+        };
+        chrome_layout(&view, &self.fonts)
+    }
+
+    fn content_top(&self) -> f32 {
+        self.layout_chrome().content_top
+    }
+
+    fn chrome_hit_at_cursor(&self) -> Option<ChromeHit> {
+        let layout = self.layout_chrome();
+        hit_chrome(
+            &layout,
+            self.cursor.x as f32,
+            self.cursor.y as f32,
+            self.loaded.is_none(),
+        )
+    }
+
+    fn update_hover(&mut self) {
+        let hit = self.chrome_hit_at_cursor();
+        if hit != self.hover {
+            self.hover = hit;
+            if let Some(window) = &self.window {
+                window.set_cursor(if hit.is_some() {
+                    CursorIcon::Pointer
+                } else {
+                    CursorIcon::Default
+                });
             }
-            let (ww, _) = self.view_size();
-            if x > ww as f32 - 78.0 * dpi {
+            self.request_redraw();
+        }
+    }
+
+    fn activate_chrome(&mut self, hit: ChromeHit) {
+        match hit {
+            ChromeHit::Open | ChromeHit::EmptyOpen => self.open_dialog(),
+            ChromeHit::Search => {
+                self.search_open = !self.search_open;
+                if !self.search_open {
+                    self.hits.clear();
+                    self.page_cache.clear();
+                }
+                self.clamp_scroll();
+                self.request_redraw();
+            }
+            ChromeHit::ZoomOut => self.set_zoom(self.zoom / 1.1),
+            ChromeHit::ZoomIn => self.set_zoom(self.zoom * 1.1),
+            ChromeHit::Fit => {
                 self.fit_width = true;
                 self.apply_fit_width();
                 self.clamp_scroll();
                 self.request_redraw();
-                return;
             }
-            if x > ww as f32 - 108.0 * dpi {
-                self.set_zoom(self.zoom * 1.1);
-                return;
+            ChromeHit::SearchPrev => self.step_search(true),
+            ChromeHit::SearchNext => self.step_search(false),
+            ChromeHit::SearchClose => {
+                self.search_open = false;
+                self.hits.clear();
+                self.page_cache.clear();
+                self.clamp_scroll();
+                self.request_redraw();
             }
-            if x > ww as f32 - 136.0 * dpi {
-                self.set_zoom(self.zoom / 1.1);
-                return;
-            }
+        }
+    }
+
+    fn step_search(&mut self, backward: bool) {
+        if self.hits.is_empty() {
+            return;
+        }
+        if backward {
+            self.active_hit = (self.active_hit + self.hits.len() - 1) % self.hits.len();
+        } else {
+            self.active_hit = (self.active_hit + 1) % self.hits.len();
+        }
+        self.scroll_to_active_hit();
+        self.page_cache.clear();
+        self.request_redraw();
+    }
+
+    fn on_click(&mut self) {
+        let dpi = self.dpi();
+        let x = self.cursor.x as f32;
+        let y = self.cursor.y as f32;
+        if let Some(hit) = self.chrome_hit_at_cursor() {
+            self.activate_chrome(hit);
+            return;
+        }
+        if y <= self.content_top() {
             return;
         }
 
@@ -485,7 +599,7 @@ impl App {
         let gap = minidocviewer::render::PAGE_GAP_PT * scale;
         let (ww, _) = self.view_size();
         let page_x = ((ww as f32 - page_w) / 2.0).max(8.0);
-        let mut py = TOOLBAR_H * dpi + minidocviewer::render::VIEW_PAD_PT * scale - self.scroll_y;
+        let mut py = self.content_top() + minidocviewer::render::VIEW_PAD_PT * scale - self.scroll_y;
         for page in &loaded.laid.pages {
             if y >= py && y <= py + page_h && x >= page_x && x <= page_x + page_w {
                 let lx = (x - page_x) / scale;
@@ -544,12 +658,38 @@ impl ApplicationHandler for App {
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::KeyboardInput { event, .. } => self.handle_key(&event),
-            WindowEvent::CursorMoved { position, .. } => self.cursor = position,
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor = position;
+                self.update_hover();
+            }
+            WindowEvent::CursorLeft { .. } => {
+                if self.hover.is_some() || self.pressed.is_some() {
+                    self.hover = None;
+                    self.pressed = None;
+                    self.request_redraw();
+                }
+            }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 button: MouseButton::Left,
                 ..
-            } => self.on_click(),
+            } => {
+                self.pressed = self.chrome_hit_at_cursor();
+                if self.pressed.is_some() {
+                    self.request_redraw();
+                }
+                self.on_click();
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => {
+                if self.pressed.is_some() {
+                    self.pressed = None;
+                    self.request_redraw();
+                }
+            }
             WindowEvent::MouseWheel { delta, .. } => {
                 let ctrl = self.modifiers.control_key() || self.modifiers.super_key();
                 let dy = match delta {
