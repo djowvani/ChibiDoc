@@ -1,87 +1,91 @@
-# ChibiDoc
+<p align="center">
+  <img src="assets/icon-256.png" alt="ChibiDoc icon" width="136" />
+</p>
 
-ChibiDoc is a native, ultra-lightweight `.docx` reader for Windows, written in Rust.
+<h1 align="center">ChibiDoc</h1>
 
-It opens a Word document and shows the pages immediately, in the same spirit as a PDF reader such as SumatraPDF: fast startup, low memory use, and a single `.exe` with no Electron, WebView2, LibreOffice, or Microsoft Word.
+<p align="center">
+  <strong>Ultra-lightweight, instant-launch native <code>.docx</code> viewer for Windows, written in Rust.</strong><br />
+  Open Word documents and read them like a PDF — single ~2 MB executable, frosted-glass UI, zero bloat.
+</p>
+
+<p align="center">
+  <a href="https://github.com/djowvani/ChibiDoc/releases/latest">
+    <img src="https://img.shields.io/github/v/release/djowvani/ChibiDoc?style=flat-square&color=2563eb" alt="Latest Release" />
+  </a>
+  <img src="https://img.shields.io/badge/platform-Windows%20x64-0ea5e9?style=flat-square" alt="Windows x64" />
+  <img src="https://img.shields.io/badge/built%20with-Rust-f97316?style=flat-square" alt="Built with Rust" />
+  <img src="https://img.shields.io/badge/size-~2%20MB%20standalone-10b981?style=flat-square" alt="~2 MB standalone" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-64748b?style=flat-square" alt="MIT License" />
+  </a>
+</p>
+
+---
+
+## Why ChibiDoc?
+
+Opening a `.docx` just to read it shouldn't take several seconds or require gigabytes of office suites. **ChibiDoc** is built in the spirit of SumatraPDF — pure native Rust, no Electron, no WebView2, no LibreOffice, and no Microsoft Word required. Double-click a `.docx` and it's on screen immediately as crisp, paginated paper sheets.
 
 ## Features
 
-- Opens `.docx` (OOXML) directly, with no external tools
-- Shows the document as paginated sheets (A4 by default, honoring `w:pgSz` / `w:pgMar`)
-- Headings, styles, bold, italic, underline, strikethrough, colors, highlighting, and hyperlinks
-- Bulleted and numbered lists, including nested levels
-- Tables with borders, shading, and merged cells (`gridSpan`)
-- Embedded PNG and JPEG images
-- Paragraph borders and horizontal rules, with OOXML sizes interpreted in eighths of a point
-- Page breaks and automatic pagination
-- UTF-8 text, including Portuguese accents (`ç, ã, õ, á, é, í, ó, ú`)
-- Drag and drop, `Ctrl+O`, zoom, search, and keyboard navigation
+- **Instant native startup**: single standalone `ChibiDoc.exe` (~2 MB), Windows GUI subsystem (no console flash)
+- **Modern frosted-glass UI**: floating rounded translucent toolbar on a dark slate canvas with smooth hover/active states and `Ctrl+F` floating search pill
+- **PDF-like pagination**: renders A4/Letter sheets honoring `w:pgSz` and `w:pgMar` with soft shadows and smooth scrolling
+- **Rich `.docx` (OOXML) support**:
+  - Headings, Word styles, alignment (left, center, right, justify), spacing, and indentation
+  - Bold, italic, underline, strikethrough, text colors, highlight colors, and clickable hyperlinks
+  - Bulleted and numbered lists, including nested levels
+  - Tables with borders, shading, and merged cells (`gridSpan`)
+  - Embedded PNG and JPEG images honoring explicit OOXML extents
+  - Paragraph borders, horizontal rules, page breaks, and full UTF-8 support (including Portuguese accents `ç, ã, õ, á, é, í, ó, ú`)
+- **Effortless workflow**: CLI launch (`ChibiDoc.exe file.docx`), drag-and-drop onto the window, zoom, in-document search, and keyboard navigation
 
-## Keyboard shortcuts
+## Quick Install (Windows)
+
+1. Download **`ChibiDoc-v0.1.0-windows-x64.zip`** from the [Releases page](https://github.com/djowvani/ChibiDoc/releases/latest).
+2. Extract it anywhere — no installer and no administrator rights needed.
+3. Run `ChibiDoc.exe`, or drag any `.docx` file onto the window.
+
+### Set as default `.docx` viewer (1-click)
+
+The release ZIP includes two ready-to-use scripts right next to `ChibiDoc.exe`:
+
+- **`Set-As-Default-DOCX.bat`** — registers `ChibiDoc.exe` for your Windows user account (works from whatever folder you extracted to)
+- **`Remove-Default-DOCX.bat`** — removes the registration cleanly
+
+> **Tip for Windows 10/11:** If another app (like Word) was previously locked as default, right-click any `.docx` → **Open with** → **Choose another app** → select **ChibiDoc** → **Always**.
+
+## Keyboard Shortcuts
 
 | Action | Shortcut |
 | --- | --- |
 | Open a file | `Ctrl+O` |
-| Find | `Ctrl+F` |
+| Find in document | `Ctrl+F` |
 | Next / previous match | `Enter` / `Shift+Enter` |
-| Zoom | `Ctrl++` / `Ctrl+-` / `Ctrl+0` / `Ctrl` + mouse wheel |
-| Fit to width | `Ctrl+W` or the **Ajustar** button |
+| Zoom in / out / reset | `Ctrl++` / `Ctrl+-` / `Ctrl+0` / `Ctrl` + scroll wheel |
+| Fit to width | `Ctrl+W` or **Ajustar** |
 | Previous / next page | `PageUp` / `PageDown` |
-| Start / end | `Home` / `End` |
-| Scroll | Arrow keys, mouse wheel |
+| Jump to start / end | `Home` / `End` |
+| Scroll | Arrow keys or mouse wheel |
 
-A file can also be opened from the command line:
+You can also open files directly from the command line:
 
 ```bat
-ChibiDoc.exe C:\path\document.docx
+ChibiDoc.exe C:\path\to\document.docx
 ```
 
-Windows passes that same argument when a `.docx` file is opened with ChibiDoc.
-
-## Install from the release ZIP
-
-1. Download `ChibiDoc-v0.1.0-windows-x64.zip`.
-2. Extract it to any folder. No installer and no administrator rights are required.
-3. Run `ChibiDoc.exe`, or drag a `.docx` file onto it.
-
-The release build uses the Windows GUI subsystem, so opening a document does not flash a console window.
-
-### Open `.docx` files with ChibiDoc
-
-Windows 10 and 11 protect the default-app choice with a user hash, so a script cannot silently replace Word. The ZIP includes two double-click scripts that work from whatever folder you extracted:
-
-- `Set-As-Default-DOCX.bat` registers `ChibiDoc.exe` for the current user, using the copy sitting next to the script.
-- `Remove-Default-DOCX.bat` removes that registration.
-
-After registering, if a `.docx` still opens in another program:
-
-1. Right-click the `.docx` file.
-2. Choose **Open with** → **Choose another app**.
-3. Select **ChibiDoc** and tick **Always use this app**.
-
-You can also choose ChibiDoc under **Settings → Apps → Default apps**.
-
-## Build from source
+## Build from Source
 
 ### Windows
 
-Prerequisites:
-
-1. [Rust](https://rustup.rs/) (stable toolchain, MSVC)
-2. Visual Studio Build Tools with the **Desktop development with C++** workload
+Prerequisites: [Rust](https://rustup.rs/) (stable MSVC toolchain) and Visual Studio Build Tools (**Desktop development with C++**).
 
 ```powershell
-rustup default stable
 cargo build --release
 ```
 
-The executable is written to:
-
-```text
-target\release\ChibiDoc.exe
-```
-
-The Windows build embeds `assets/chibidoc.ico` in the executable, so Explorer, Alt+Tab, and Open with show the application icon.
+Output: `target\release\ChibiDoc.exe` (with `assets/chibidoc.ico` embedded in the executable).
 
 ### Cross-compile from Linux
 
@@ -91,34 +95,29 @@ rustup target add x86_64-pc-windows-gnu
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
-The `.exe` is written to `target/x86_64-pc-windows-gnu/release/ChibiDoc.exe`.
+Output: `target/x86_64-pc-windows-gnu/release/ChibiDoc.exe`.
 
-The release profile uses `lto`, `strip`, `codegen-units = 1`, and `opt-level = 3`.
+### Tests & Sample Document
 
-## Sample and tests
-
-[`samples/amostra.docx`](samples/amostra.docx) includes headings, Portuguese text, inline formatting, lists, a table, an image, and several pages.
+[`samples/amostra.docx`](samples/amostra.docx) exercises headings, Portuguese accents, inline styles, lists, tables, images, and multi-page pagination.
 
 ```bash
 cargo test
 cargo run -- samples/amostra.docx
 cargo run -- --screenshot preview.png samples/amostra.docx
-cargo run -- --export-pages pages samples/amostra.docx
 ```
 
 ## Architecture
 
-- `zip` + `quick-xml`: OOXML package reading
-- Custom layout in typographic points, with pagination
-- `fontdue`: glyph rasterization (Calibri/Carlito/Liberation/Segoe from the system)
-- `tiny-skia` + `softbuffer` + `winit`: native window with software rendering, no GPU required
+- **`zip` + `quick-xml`**: direct OOXML parsing with graceful fallback on unknown Word/Google Docs tags
+- **Custom typographic layout engine**: point-based pagination, borders, shading, lists, tables, and image extents
+- **`fontdue`**: fast glyph rasterization using native system fonts
+- **`tiny-skia` + `softbuffer` + `winit`**: native window & crisp software rendering with zero GPU/WebView overhead
 
-Unknown XML tags are ignored so real Word and Google Docs files do not crash the reader. Shading marked `w:val="nil"` is treated as no shading, even when a fill color is present.
+## Scope & Limitations
 
-## Limitations
-
-This is a reader, not an editor. Headers and footers, floating text boxes, SmartArt, and complex embedded fonts may appear in simplified form. Body text, lists, tables, and images are the focus.
+ChibiDoc is focused on fast, clean **reading** (not editing). Complex features like headers/footers, floating text boxes, SmartArt, or embedded custom fonts may appear simplified.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Released under the [MIT License](LICENSE).
