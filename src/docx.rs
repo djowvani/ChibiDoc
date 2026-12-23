@@ -1171,13 +1171,19 @@ impl BodyParser {
                                 if let Some(rule) = drawing_rule.take() {
                                     p.inlines.push(rule);
                                 } else if let Some(rel) = drawing_embed.take() {
-                                    let w = drawing_cx.map(emu_to_pt).unwrap_or(200.0);
-                                    let h = drawing_cy.map(emu_to_pt).unwrap_or(150.0);
-                                    p.inlines.push(Inline::Image {
-                                        rel_id: rel,
-                                        width_pt: w.max(8.0),
-                                        height_pt: h.max(8.0),
-                                    });
+                                    // Honor the drawing extent. `cy="1270"` is 0.1 pt:
+                                    // clamping that up to 8 pt turns a Google Docs
+                                    // hairline image into a thick black bar.
+                                    let w = drawing_cx.map(emu_to_pt);
+                                    let h = drawing_cy.map(emu_to_pt);
+                                    let degenerate = w.is_some_and(|v| v < 0.5) || h.is_some_and(|v| v < 0.5);
+                                    if !degenerate {
+                                        p.inlines.push(Inline::Image {
+                                            rel_id: rel,
+                                            width_pt: w.unwrap_or(200.0).max(0.5),
+                                            height_pt: h.unwrap_or(150.0).max(0.5),
+                                        });
+                                    }
                                 }
                             }
                             in_drawing = false;
