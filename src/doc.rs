@@ -8,7 +8,12 @@ use crate::rtf::parse_rtf_bytes;
 const ENDOFCHAIN: u32 = 0xFFFFFFFE;
 const FREESECT: u32 = 0xFFFFFFFF;
 
+const MAX_DOC_BYTES: usize = 64 * 1024 * 1024;
+
 pub fn parse_doc_bytes(bytes: &[u8]) -> Result<Document, DocError> {
+    if bytes.len() > MAX_DOC_BYTES {
+        return Err(DocError::Message("O arquivo .doc é grande demais.".into()));
+    }
     if looks_like_rtf(bytes) {
         return parse_rtf_bytes(bytes);
     }
@@ -16,7 +21,9 @@ pub fn parse_doc_bytes(bytes: &[u8]) -> Result<Document, DocError> {
         return Ok(parse_html_fallback(bytes));
     }
     if bytes.len() < 8 || bytes[..8] != [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1] {
-        return Err(DocError::Message("O arquivo não parece ser um .doc OLE.".into()));
+        return Err(DocError::Message(
+            "O arquivo não parece ser um .doc OLE.".into(),
+        ));
     }
 
     let ole = OleFile::parse(bytes)?;
@@ -65,7 +72,9 @@ fn extract_word_text(word: &[u8], table: &[u8]) -> Result<String, DocError> {
     }
     let nfib = u16::from_le_bytes([word[2], word[3]]);
     if nfib < 0x00C0 {
-        return Err(DocError::Message("Versão do Word anterior ao Word 97.".into()));
+        return Err(DocError::Message(
+            "Versão do Word anterior ao Word 97.".into(),
+        ));
     }
 
     let mut off = 32usize;
@@ -140,7 +149,7 @@ fn parse_clx(clx: &[u8]) -> Result<Vec<Piece>, DocError> {
 }
 
 fn parse_plc_pcd(plc: &[u8]) -> Result<Vec<Piece>, DocError> {
-    if (plc.len() - 4) % 12 != 0 {
+    if !(plc.len() - 4).is_multiple_of(12) {
         return Err(DocError::Message("Tamanho de PlcPcd inválido.".into()));
     }
     let n = (plc.len() - 4) / 12;
@@ -171,14 +180,18 @@ fn read_piece(word: &[u8], piece: &Piece, take: usize) -> Result<String, DocErro
         let start = (piece.fc / 2) as usize;
         let end = start + take;
         if end > word.len() {
-            return Err(DocError::Message("Peça compactada fora do WordDocument.".into()));
+            return Err(DocError::Message(
+                "Peça compactada fora do WordDocument.".into(),
+            ));
         }
         Ok(word[start..end].iter().map(|b| cp1252(*b)).collect())
     } else {
         let start = piece.fc as usize;
         let end = start + take * 2;
         if end > word.len() {
-            return Err(DocError::Message("Peça Unicode fora do WordDocument.".into()));
+            return Err(DocError::Message(
+                "Peça Unicode fora do WordDocument.".into(),
+            ));
         }
         let mut out = String::new();
         let mut i = start;
@@ -256,6 +269,7 @@ fn document_from_word_text(text: &str) -> Document {
         page: PageSetup::default(),
         blocks,
         images: Default::default(),
+        bands: Default::default(),
     }
 }
 
@@ -358,6 +372,7 @@ pub fn parse_html_fallback(bytes: &[u8]) -> Document {
         page: PageSetup::default(),
         blocks,
         images: Default::default(),
+        bands: Default::default(),
     }
 }
 
@@ -429,22 +444,22 @@ impl<'a> OleFile<'a> {
         let mut fat = Vec::new();
         for sec in fat_sectors.iter().take(fat_count.max(fat_sectors.len())) {
             let sector = read_sector(data, sector_size, *sec)?;
-            for chunk in sector.chunks_exact(4) {
-                fat.push(u32::from_le_bytes(chunk.try_into().unwrap()));
+            for chunk in sector.as_chunks::<4>().0 {
+                fat.push(u32::from_le_bytes(*chunk));
             }
         }
 
         let dir_bytes = read_chain(data, sector_size, &fat, dir_start, None)?;
         let mut dir = Vec::new();
-        for chunk in dir_bytes.chunks_exact(128) {
+        for chunk in dir_bytes.as_chunks::<128>().0 {
             dir.push(parse_dir_entry(chunk));
         }
 
         let mut mini_fat = Vec::new();
         if mini_fat_count > 0 && mini_fat_start < 0xFFFF_FFFE {
             let bytes = read_chain(data, sector_size, &fat, mini_fat_start, None)?;
-            for chunk in bytes.chunks_exact(4) {
-                mini_fat.push(u32::from_le_bytes(chunk.try_into().unwrap()));
+            for chunk in bytes.as_chunks::<4>().0 {
+                mini_fat.push(u32::from_le_bytes(*chunk));
             }
         }
 

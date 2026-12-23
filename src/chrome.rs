@@ -299,7 +299,12 @@ pub fn hit_chrome(layout: &ChromeLayout, x: f32, y: f32, empty: bool) -> Option<
     None
 }
 
-pub fn draw_chrome(frame: &mut Pixmap, fonts: &FontSystem, view: &ChromeView<'_>, layout: &ChromeLayout) {
+pub fn draw_chrome(
+    frame: &mut Pixmap,
+    fonts: &FontSystem,
+    view: &ChromeView<'_>,
+    layout: &ChromeLayout,
+) {
     let dpi = view.dpi.max(0.5);
     frost_panel(frame, layout.toolbar, 16.0 * dpi, dpi);
     draw_toolbar_contents(frame, fonts, view, layout, dpi);
@@ -322,7 +327,16 @@ fn draw_toolbar_contents(
     layout: &ChromeLayout,
     dpi: f32,
 ) {
-    draw_text_button(frame, fonts, layout.open, "Abrir", view, ChromeHit::Open, dpi, true);
+    draw_text_button(
+        frame,
+        fonts,
+        layout.open,
+        "Abrir",
+        view,
+        ChromeHit::Open,
+        dpi,
+        true,
+    );
 
     let title = ellipsize(fonts, view.title, 13.0 * dpi, layout.filename_max_w);
     if !title.is_empty() {
@@ -339,7 +353,12 @@ fn draw_toolbar_contents(
         );
     }
 
-    fill_round(frame, layout.page, layout.page.h * 0.5, rgba(255, 255, 255, 16));
+    fill_round(
+        frame,
+        layout.page,
+        layout.page.h * 0.5,
+        rgba(255, 255, 255, 16),
+    );
     draw_centered_label(
         frame,
         fonts,
@@ -362,7 +381,14 @@ fn draw_toolbar_contents(
         1.0,
         rgba(255, 255, 255, 28),
     );
-    draw_icon_button(frame, layout.zoom_out, view, ChromeHit::ZoomOut, dpi, Icon::Minus);
+    draw_icon_button(
+        frame,
+        layout.zoom_out,
+        view,
+        ChromeHit::ZoomOut,
+        dpi,
+        Icon::Minus,
+    );
     draw_centered_label(
         frame,
         fonts,
@@ -371,7 +397,14 @@ fn draw_toolbar_contents(
         12.5 * dpi,
         (236, 239, 243),
     );
-    draw_icon_button(frame, layout.zoom_in, view, ChromeHit::ZoomIn, dpi, Icon::Plus);
+    draw_icon_button(
+        frame,
+        layout.zoom_in,
+        view,
+        ChromeHit::ZoomIn,
+        dpi,
+        Icon::Plus,
+    );
     fill_rect_soft(
         frame,
         layout.zoom_label.x,
@@ -389,7 +422,16 @@ fn draw_toolbar_contents(
         rgba(255, 255, 255, 28),
     );
 
-    draw_text_button(frame, fonts, layout.fit, "Ajustar", view, ChromeHit::Fit, dpi, false);
+    draw_text_button(
+        frame,
+        fonts,
+        layout.fit,
+        "Ajustar",
+        view,
+        ChromeHit::Fit,
+        dpi,
+        false,
+    );
     draw_icon_button(
         frame,
         layout.search_btn,
@@ -533,6 +575,7 @@ fn draw_empty_contents(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_text_button(
     frame: &mut Pixmap,
     fonts: &FontSystem,
@@ -572,7 +615,14 @@ fn draw_icon_button(
             stroke_line(frame, cx, cy - s, cx, cy + s, 1.6 * dpi, ink);
         }
         Icon::Search => {
-            stroke_circle(frame, cx - 1.2 * dpi, cy - 1.2 * dpi, 5.2 * dpi, 1.5 * dpi, ink);
+            stroke_circle(
+                frame,
+                cx - 1.2 * dpi,
+                cy - 1.2 * dpi,
+                5.2 * dpi,
+                1.5 * dpi,
+                ink,
+            );
             stroke_line(
                 frame,
                 cx + 2.6 * dpi,
@@ -584,12 +634,44 @@ fn draw_icon_button(
             );
         }
         Icon::ChevronUp => {
-            stroke_line(frame, cx - s, cy + 2.0 * dpi, cx, cy - 3.0 * dpi, 1.5 * dpi, ink);
-            stroke_line(frame, cx, cy - 3.0 * dpi, cx + s, cy + 2.0 * dpi, 1.5 * dpi, ink);
+            stroke_line(
+                frame,
+                cx - s,
+                cy + 2.0 * dpi,
+                cx,
+                cy - 3.0 * dpi,
+                1.5 * dpi,
+                ink,
+            );
+            stroke_line(
+                frame,
+                cx,
+                cy - 3.0 * dpi,
+                cx + s,
+                cy + 2.0 * dpi,
+                1.5 * dpi,
+                ink,
+            );
         }
         Icon::ChevronDown => {
-            stroke_line(frame, cx - s, cy - 2.0 * dpi, cx, cy + 3.0 * dpi, 1.5 * dpi, ink);
-            stroke_line(frame, cx, cy + 3.0 * dpi, cx + s, cy - 2.0 * dpi, 1.5 * dpi, ink);
+            stroke_line(
+                frame,
+                cx - s,
+                cy - 2.0 * dpi,
+                cx,
+                cy + 3.0 * dpi,
+                1.5 * dpi,
+                ink,
+            );
+            stroke_line(
+                frame,
+                cx,
+                cy + 3.0 * dpi,
+                cx + s,
+                cy - 2.0 * dpi,
+                1.5 * dpi,
+                ink,
+            );
         }
         Icon::Close => {
             stroke_line(frame, cx - s, cy - s, cx + s, cy + s, 1.5 * dpi, ink);
@@ -638,7 +720,16 @@ fn draw_centered_label(
     let w = fonts.measure(Face::Sans, label, size);
     let x = rect.x + (rect.w - w) * 0.5;
     let baseline = rect.y + rect.h * 0.68;
-    draw_text(frame, fonts, Face::Sans, label, x, baseline, size, color_rgb(color));
+    draw_text(
+        frame,
+        fonts,
+        Face::Sans,
+        label,
+        x,
+        baseline,
+        size,
+        color_rgb(color),
+    );
 }
 
 fn ellipsize(fonts: &FontSystem, text: &str, size: f32, max_w: f32) -> String {
@@ -719,7 +810,12 @@ fn frost_panel(frame: &mut Pixmap, rect: Rect, radius: f32, dpi: f32) {
             r = r * glass + sample[di] as f32 * (1.0 - glass);
             g = g * glass + sample[di + 1] as f32 * (1.0 - glass);
             b = b * glass + sample[di + 2] as f32 * (1.0 - glass);
-            let edge = rounded_coverage(px, py, rect.inset(1.15 * dpi), (radius - 1.15 * dpi).max(0.0));
+            let edge = rounded_coverage(
+                px,
+                py,
+                rect.inset(1.15 * dpi),
+                (radius - 1.15 * dpi).max(0.0),
+            );
             let rim = (cover - edge).clamp(0.0, 1.0);
             let top = ((rect.y + 10.0 * dpi - py) / (10.0 * dpi)).clamp(0.0, 1.0);
             let rim_a = rim * (0.22 + 0.16 * top);
@@ -728,9 +824,15 @@ fn frost_panel(frame: &mut Pixmap, rect: Rect, radius: f32, dpi: f32) {
             b = b * (1.0 - rim_a) + 248.0 * rim_a;
             let i = (((y0 as u32 + y as u32) * fw) + (x0 as u32 + x as u32)) as usize * 4;
             let a = cover;
-            data[i] = (r * a + data[i] as f32 * (1.0 - a)).round().clamp(0.0, 255.0) as u8;
-            data[i + 1] = (g * a + data[i + 1] as f32 * (1.0 - a)).round().clamp(0.0, 255.0) as u8;
-            data[i + 2] = (b * a + data[i + 2] as f32 * (1.0 - a)).round().clamp(0.0, 255.0) as u8;
+            data[i] = (r * a + data[i] as f32 * (1.0 - a))
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            data[i + 1] = (g * a + data[i + 1] as f32 * (1.0 - a))
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            data[i + 2] = (b * a + data[i + 2] as f32 * (1.0 - a))
+                .round()
+                .clamp(0.0, 255.0) as u8;
             data[i + 3] = 255;
         }
     }
@@ -874,13 +976,22 @@ pub fn draw_page_shadow(frame: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, radi
             w: rect.w + spread * 0.7,
             h: rect.h + spread * 0.55,
         };
-        fill_round(frame, shadow, radius + spread * 0.4, rgba(0, 0, 0, 8 + i as u8));
+        fill_round(
+            frame,
+            shadow,
+            radius + spread * 0.4,
+            rgba(0, 0, 0, 8 + i as u8),
+        );
     }
 }
 
 fn blit_mascot(frame: &mut Pixmap, x: f32, y: f32, size: f32) {
     static ICON: OnceLock<Option<image::RgbaImage>> = OnceLock::new();
-    let icon = ICON.get_or_init(|| image::load_from_memory(MASCOT_PNG).ok().map(|i| i.into_rgba8()));
+    let icon = ICON.get_or_init(|| {
+        image::load_from_memory(MASCOT_PNG)
+            .ok()
+            .map(|i| i.into_rgba8())
+    });
     let Some(icon) = icon else { return };
     let dw = size.max(1.0) as u32;
     let resized = image::imageops::resize(icon, dw, dw, image::imageops::FilterType::Triangle);
@@ -944,7 +1055,13 @@ fn fill_round(pixmap: &mut Pixmap, rect: Rect, radius: f32, color: (u8, u8, u8, 
     let mut paint = Paint::default();
     paint.set_color_rgba8(color.0, color.1, color.2, color.3);
     paint.anti_alias = true;
-    pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+    pixmap.fill_path(
+        &path,
+        &paint,
+        FillRule::Winding,
+        Transform::identity(),
+        None,
+    );
 }
 
 fn stroke_round(pixmap: &mut Pixmap, rect: Rect, radius: f32, width: f32, color: (u8, u8, u8, u8)) {
@@ -986,15 +1103,18 @@ fn rounded_path(rect: Rect, radius: f32) -> Option<tiny_skia::Path> {
 }
 
 fn fill_rect_soft(pixmap: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, color: (u8, u8, u8, u8)) {
-    fill_round(
-        pixmap,
-        Rect { x, y, w, h },
-        0.0,
-        color,
-    );
+    fill_round(pixmap, Rect { x, y, w, h }, 0.0, color);
 }
 
-fn stroke_line(pixmap: &mut Pixmap, x1: f32, y1: f32, x2: f32, y2: f32, width: f32, color: (u8, u8, u8)) {
+fn stroke_line(
+    pixmap: &mut Pixmap,
+    x1: f32,
+    y1: f32,
+    x2: f32,
+    y2: f32,
+    width: f32,
+    color: (u8, u8, u8),
+) {
     let mut pb = PathBuilder::new();
     pb.move_to(x1, y1);
     pb.line_to(x2, y2);

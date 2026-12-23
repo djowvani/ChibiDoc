@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="v$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)"
+          fi
+          STAGE="ChibiDoc-${TAG}-windows-x64"
+          mkdir -p "$STAGE"
+          cp target/release/ChibiDoc.exe "$STAGE/"
+          cp Set-As-Default-ChibiDoc.bat "$STAGE/" || true
+          cp Remove-Default-ChibiDoc.bat "$STAGE/" || true
+          mkdir -p "$STAGE/windows"
+          cp windows/register-chibidoc.ps1 "$STAGE/windows/" || true
+          cp LICENSE "$STAGE/" || true
+          cp README.md "$STAGE/" || true
+          powershell -Command "Compress-Archive -Path '$STAGE/*' -DestinationPath '${STAGE}.zip' -Force"
+          cp target/release/ChibiDoc.exe ChibiDoc.exe
+          sha256sum "${STAGE}.zip" ChibiDoc.exe > SHA256SUMS.txt
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "ZIP=${STAGE}.zip" >> "$GITHUB_ENV"
+      - name: Upload GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ env.ZIP }}
+            SHA256SUMS.txt
+            ChibiDoc.exe
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

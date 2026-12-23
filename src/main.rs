@@ -6,9 +6,9 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-use chibidoc::load::parse_document_path;
 use chibidoc::fonts::FontSystem;
 use chibidoc::layout::layout_document;
+use chibidoc::load::parse_document_path;
 use chibidoc::render::{render_page, render_viewer_frame, FrameParams};
 use chibidoc::search::find_hits;
 
@@ -20,7 +20,10 @@ fn main() {
     }
 
     if let Some(i) = args.iter().position(|a| a == "--screenshot") {
-        let out = args.get(i + 1).cloned().unwrap_or_else(|| "preview.png".into());
+        let out = args
+            .get(i + 1)
+            .cloned()
+            .unwrap_or_else(|| "preview.png".into());
         let input = args
             .iter()
             .find(|a| !a.starts_with('-') && a.as_str() != out)
@@ -33,10 +36,7 @@ fn main() {
     }
 
     if let Some(i) = args.iter().position(|a| a == "--export-pages") {
-        let dir = args
-            .get(i + 1)
-            .cloned()
-            .unwrap_or_else(|| "pages".into());
+        let dir = args.get(i + 1).cloned().unwrap_or_else(|| "pages".into());
         let input = args
             .iter()
             .find(|a| !a.starts_with('-') && a.as_str() != dir)

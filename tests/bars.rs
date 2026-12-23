@@ -157,10 +157,7 @@ fn nil_paragraph_shading_does_not_paint_black_bar() {
         "#,
     );
     let (w, h) = widest_black_run(&page);
-    assert!(
-        w < 200,
-        "nil shading painted a black bar {w}x{h}"
-    );
+    assert!(w < 200, "nil shading painted a black bar {w}x{h}");
 }
 
 #[test]
@@ -267,7 +264,10 @@ fn paragraph_border_sz_is_eighths_of_a_point() {
            </w:pBdr></w:pPr><w:r><w:t>Profile</w:t></w:r></w:p>"#,
     );
     let thin = dark_line_thickness(&hairline);
-    assert!(thin > 0 && thin <= 3, "sz=6 should be a hairline, got {thin}px");
+    assert!(
+        thin > 0 && thin <= 3,
+        "sz=6 should be a hairline, got {thin}px"
+    );
 
     let thick = render(
         r#"<w:p><w:pPr><w:pBdr>
@@ -292,7 +292,9 @@ fn vml_horizontal_rule_is_a_thin_line() {
     .unwrap();
     let rule = match &doc.blocks[0] {
         Block::Paragraph(p) => p.inlines.iter().find_map(|i| match i {
-            Inline::Rule { height_pt, color, .. } => Some((*height_pt, *color)),
+            Inline::Rule {
+                height_pt, color, ..
+            } => Some((*height_pt, *color)),
             _ => None,
         }),
         _ => None,

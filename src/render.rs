@@ -163,22 +163,9 @@ fn draw_page_items(
                     );
                 }
             }
-            LaidItem::Image {
-                x,
-                y,
-                w,
-                h,
-                rel_id,
-            } => {
+            LaidItem::Image { x, y, w, h, rel_id } => {
                 if let Some(img) = images.get(rel_id) {
-                    blit_image(
-                        pixmap,
-                        img,
-                        x * scale,
-                        y * scale,
-                        w * scale,
-                        h * scale,
-                    );
+                    blit_image(pixmap, img, x * scale, y * scale, w * scale, h * scale);
                 } else {
                     fill_rect(
                         pixmap,
@@ -211,6 +198,7 @@ fn draw_page_items(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_text(
     pixmap: &mut Pixmap,
     fonts: &FontSystem,
@@ -230,7 +218,15 @@ pub(crate) fn draw_text(
         let (metrics, bitmap) = font.rasterize(ch, size_px);
         let gx = (x + metrics.xmin as f32).round() as i32;
         let gy = (baseline - metrics.ymin as f32 - metrics.height as f32).round() as i32;
-        blit_glyph(pixmap, &bitmap, metrics.width, metrics.height, gx, gy, color);
+        blit_glyph(
+            pixmap,
+            &bitmap,
+            metrics.width,
+            metrics.height,
+            gx,
+            gy,
+            color,
+        );
         x += metrics.advance_width;
         prev = Some(ch);
     }
@@ -339,15 +335,7 @@ fn stroke_rect(pixmap: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, width: f32, 
     }
 }
 
-fn stroke_line(
-    pixmap: &mut Pixmap,
-    x1: f32,
-    y1: f32,
-    x2: f32,
-    y2: f32,
-    width: f32,
-    color: Rgb,
-) {
+fn stroke_line(pixmap: &mut Pixmap, x1: f32, y1: f32, x2: f32, y2: f32, width: f32, color: Rgb) {
     let mut pb = PathBuilder::new();
     pb.move_to(x1, y1);
     pb.line_to(x2, y2);
@@ -444,21 +432,17 @@ pub fn render_viewer_frame(
                 let page_bottom = y + page_h;
                 if page_bottom >= -40.0 && y <= params.height as f32 + 40.0 {
                     let key = (i, (scale * 100.0).round() as u32);
-                    if !page_cache.contains_key(&key) {
-                        if let Some(px) = render_page(laid, i, doc, fonts, scale, hits, active_hit) {
-                            page_cache.insert(key, px);
+                    if let std::collections::hash_map::Entry::Vacant(entry) = page_cache.entry(key)
+                    {
+                        if let Some(px) = render_page(laid, i, doc, fonts, scale, hits, active_hit)
+                        {
+                            entry.insert(px);
                         }
                     }
                     if let Some(px) = page_cache.get(&key) {
                         let x = ((params.width as f32 - page_w) / 2.0).max(8.0);
                         crate::chrome::draw_page_shadow(
-                            &mut frame,
-                            x,
-                            y,
-                            page_w,
-                            page_h,
-                            radius,
-                            params.dpi,
+                            &mut frame, x, y, page_w, page_h, radius, params.dpi,
                         );
                         crate::chrome::blit_rounded_page(
                             &mut frame,

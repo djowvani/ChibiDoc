@@ -1,14 +1,14 @@
 //! OpenDocument Text (.odt) reader.
 
 use std::collections::HashMap;
-use std::io::{Cursor, Read};
+use std::io::{Read, Seek};
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
-use zip::ZipArchive;
 
 use crate::docx::DocError;
 use crate::model::*;
+use crate::zipsafe::SafeZip;
 
 #[derive(Clone, Default)]
 struct Style {
@@ -30,10 +30,11 @@ struct Style {
 }
 
 pub fn parse_odt_bytes(bytes: &[u8]) -> Result<Document, DocError> {
-    let mut zip = ZipArchive::new(Cursor::new(bytes.to_vec()))?;
-    let content = read_zip(&mut zip, "content.xml")?
+    let mut zip = crate::zipsafe::SafeZip::from_bytes(bytes)?;
+    let content = zip
+        .read_text_suffix("content.xml")?
         .ok_or_else(|| DocError::Message("content.xml não encontrado no .odt.".into()))?;
-    let styles = read_zip(&mut zip, "styles.xml")?.unwrap_or_default();
+    let styles = zip.read_text_suffix("styles.xml")?.unwrap_or_default();
 
     let mut style_map = HashMap::new();
     let mut list_ordered = HashMap::new();
@@ -51,51 +52,14 @@ pub fn parse_odt_bytes(bytes: &[u8]) -> Result<Document, DocError> {
         &mut images,
         &mut blocks,
     )?;
+    let bands = parse_master_bands(&styles, &style_map, &list_ordered, &mut zip, &mut images)?;
 
     Ok(Document {
         page,
         blocks,
         images,
+        bands,
     })
-}
-
-fn read_zip<R: Read + std::io::Seek>(
-    zip: &mut ZipArchive<R>,
-    name: &str,
-) -> Result<Option<String>, DocError> {
-    let want = name.to_ascii_lowercase();
-    for i in 0..zip.len() {
-        let mut file = zip.by_index(i)?;
-        if file.name().replace('\\', "/").eq_ignore_ascii_case(&want)
-            || file
-                .name()
-                .replace('\\', "/")
-                .to_ascii_lowercase()
-                .ends_with(&want)
-        {
-            let mut buf = Vec::new();
-            file.read_to_end(&mut buf)?;
-            return Ok(Some(String::from_utf8_lossy(&buf).into_owned()));
-        }
-    }
-    Ok(None)
-}
-
-fn read_zip_bytes<R: Read + std::io::Seek>(
-    zip: &mut ZipArchive<R>,
-    name: &str,
-) -> Result<Option<Vec<u8>>, DocError> {
-    let want = name.replace('\\', "/");
-    for i in 0..zip.len() {
-        let mut file = zip.by_index(i)?;
-        let n = file.name().replace('\\', "/");
-        if n.eq_ignore_ascii_case(&want) || n.ends_with(&want) {
-            let mut buf = Vec::new();
-            file.read_to_end(&mut buf)?;
-            return Ok(Some(buf));
-        }
-    }
-    Ok(None)
 }
 
 fn local(name: &[u8]) -> &[u8] {
@@ -127,7 +91,14 @@ fn parse_styles(
     let mut current: Option<(String, Style)> = None;
     let mut list_name: Option<String> = None;
     let mut list_is_ordered = false;
+    let mut events = 0usize;
     loop {
+        events += 1;
+        if events > 1_000_000 {
+            return Err(DocError::Message(
+                "O XML do documento é grande ou profundo demais.".into(),
+            ));
+        }
         match reader.read_event()? {
             Event::Start(e) | Event::Empty(e) => {
                 let name = local(e.name().as_ref()).to_vec();
@@ -337,16 +308,18 @@ fn resolve(map: &HashMap<String, Style>, name: &str) -> Style {
 }
 
 fn run_from(style: &Style, heading: bool) -> RunProps {
-    let mut props = RunProps::default();
-    props.bold = style.bold.unwrap_or(heading);
-    props.italic = style.italic.unwrap_or(false);
-    props.underline = style.underline.unwrap_or(false);
-    props.size_pt = style.size_pt.unwrap_or(if heading { 16.0 } else { 12.0 });
-    props.color = style.color.unwrap_or(Rgb::BLACK);
-    if let Some(font) = &style.font {
-        props.font = font.clone();
+    RunProps {
+        bold: style.bold.unwrap_or(heading),
+        italic: style.italic.unwrap_or(false),
+        underline: style.underline.unwrap_or(false),
+        size_pt: style.size_pt.unwrap_or(if heading { 16.0 } else { 12.0 }),
+        color: style.color.unwrap_or(Rgb::BLACK),
+        font: style
+            .font
+            .clone()
+            .unwrap_or_else(|| RunProps::default().font),
+        ..RunProps::default()
     }
-    props
 }
 
 fn para_from(style: &Style) -> ParaProps {
@@ -363,10 +336,10 @@ fn para_from(style: &Style) -> ParaProps {
     props
 }
 
-struct Content<'a, R: Read + std::io::Seek> {
+struct Content<'a, R: Read + Seek> {
     styles: &'a HashMap<String, Style>,
     lists: &'a HashMap<String, bool>,
-    zip: &'a mut ZipArchive<R>,
+    zip: &'a mut SafeZip<R>,
     images: &'a mut HashMap<String, EmbeddedImage>,
     blocks: Vec<Block>,
     para: Option<Paragraph>,
@@ -379,16 +352,22 @@ struct Content<'a, R: Read + std::io::Seek> {
     cell_blocks: Option<Vec<Block>>,
     frame_w: f32,
     frame_h: f32,
+    skip_field_text: usize,
 }
 
-fn parse_content<R: Read + std::io::Seek>(
+fn parse_content<R: Read + Seek>(
     xml: &str,
     styles: &HashMap<String, Style>,
     lists: &HashMap<String, bool>,
-    zip: &mut ZipArchive<R>,
+    zip: &mut SafeZip<R>,
     images: &mut HashMap<String, EmbeddedImage>,
     blocks: &mut Vec<Block>,
 ) -> Result<(), DocError> {
+    if xml.len() > 32 * 1024 * 1024 {
+        return Err(DocError::Message(
+            "O XML do documento é grande demais.".into(),
+        ));
+    }
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut cx = Content {
@@ -407,21 +386,46 @@ fn parse_content<R: Read + std::io::Seek>(
         cell_blocks: None,
         frame_w: 160.0,
         frame_h: 120.0,
+        skip_field_text: 0,
     };
 
+    let mut events = 0usize;
+    let mut depth = 0usize;
     loop {
+        events += 1;
+        if events > 1_000_000 {
+            return Err(DocError::Message(
+                "O XML do documento é grande ou profundo demais.".into(),
+            ));
+        }
         match reader.read_event()? {
-            Event::Start(e) => cx.start(&e)?,
+            Event::Start(e) => {
+                depth += 1;
+                if depth > 256 {
+                    return Err(DocError::Message(
+                        "O XML do documento é grande ou profundo demais.".into(),
+                    ));
+                }
+                cx.start(&e)?;
+            }
             Event::Empty(e) => cx.empty(&e)?,
             Event::Text(t) => {
-                if cx.para.is_some() {
+                if cx.para.is_some() && cx.skip_field_text == 0 {
                     let text = t.unescape().unwrap_or_default();
                     if !text.is_empty() {
                         cx.push_text(&text);
                     }
                 }
             }
-            Event::End(e) => cx.end(local(e.name().as_ref()))?,
+            Event::End(e) => {
+                let name_owned = e.name().as_ref().to_vec();
+                let name = local(&name_owned);
+                if name == b"page-number" || name == b"page-count" {
+                    cx.skip_field_text = cx.skip_field_text.saturating_sub(1);
+                }
+                depth = depth.saturating_sub(1);
+                cx.end(name)?;
+            }
             Event::Eof => break,
             _ => {}
         }
@@ -431,7 +435,7 @@ fn parse_content<R: Read + std::io::Seek>(
     Ok(())
 }
 
-impl<R: Read + std::io::Seek> Content<'_, R> {
+impl<R: Read + Seek> Content<'_, R> {
     fn start(&mut self, e: &BytesStart<'_>) -> Result<(), DocError> {
         match local(e.name().as_ref()) {
             b"h" | b"p" => {
@@ -457,7 +461,10 @@ impl<R: Read + std::io::Seek> Content<'_, R> {
                         "•".into()
                     });
                     para.list_marker_props = Some(RunProps::default());
-                    para.props.indent_left = para.props.indent_left.max(18.0 * self.list_stack.len() as f32);
+                    para.props.indent_left = para
+                        .props
+                        .indent_left
+                        .max(18.0 * self.list_stack.len() as f32);
                 }
                 if self.heading {
                     let level = attr(e, b"outline-level")
@@ -550,10 +557,22 @@ impl<R: Read + std::io::Seek> Content<'_, R> {
                 self.cell_blocks = Some(Vec::new());
             }
             b"frame" => {
-                self.frame_w = attr(e, b"width").and_then(|s| length_pt(&s)).unwrap_or(160.0);
-                self.frame_h = attr(e, b"height").and_then(|s| length_pt(&s)).unwrap_or(120.0);
+                self.frame_w = attr(e, b"width")
+                    .and_then(|s| length_pt(&s))
+                    .unwrap_or(160.0);
+                self.frame_h = attr(e, b"height")
+                    .and_then(|s| length_pt(&s))
+                    .unwrap_or(120.0);
             }
             b"image" => self.take_image(e)?,
+            b"page-number" => {
+                self.push_field(FieldKind::Page);
+                self.skip_field_text += 1;
+            }
+            b"page-count" => {
+                self.push_field(FieldKind::NumPages);
+                self.skip_field_text += 1;
+            }
             _ => {}
         }
         Ok(())
@@ -562,7 +581,9 @@ impl<R: Read + std::io::Seek> Content<'_, R> {
     fn empty(&mut self, e: &BytesStart<'_>) -> Result<(), DocError> {
         match local(e.name().as_ref()) {
             b"s" => {
-                let n = attr(e, b"c").and_then(|s| s.parse::<usize>().ok()).unwrap_or(1);
+                let n = attr(e, b"c")
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(1);
                 self.push_text(&" ".repeat(n));
             }
             b"tab" => {
@@ -640,7 +661,7 @@ impl<R: Read + std::io::Seek> Content<'_, R> {
             return Ok(());
         };
         let path = href.trim_start_matches("./");
-        if let Some(bytes) = read_zip_bytes(self.zip, path)? {
+        if let Some(bytes) = self.zip.read_suffix(path)? {
             let id = format!("odt-{}", self.images.len() + 1);
             self.images.insert(
                 id.clone(),
@@ -672,10 +693,28 @@ impl<R: Read + std::io::Seek> Content<'_, R> {
                     rel_id: id,
                     width_pt: w.max(0.5),
                     height_pt: h.max(0.5),
+                    float: None,
                 });
             }
         }
         Ok(())
+    }
+
+    fn push_field(&mut self, kind: FieldKind) {
+        if self.para.is_none() {
+            self.para = Some(Paragraph {
+                props: ParaProps::with_defaults(),
+                inlines: Vec::new(),
+                list_marker: None,
+                list_marker_props: None,
+            });
+        }
+        if let Some(p) = self.para.as_mut() {
+            p.inlines.push(Inline::Field {
+                kind,
+                props: self.run.clone(),
+            });
+        }
     }
 
     fn push_text(&mut self, text: &str) {
@@ -700,6 +739,137 @@ impl<R: Read + std::io::Seek> Content<'_, R> {
             self.blocks.push(block);
         }
     }
+}
+
+fn parse_master_bands<R: Read + Seek>(
+    styles_xml: &str,
+    styles: &HashMap<String, Style>,
+    lists: &HashMap<String, bool>,
+    zip: &mut SafeZip<R>,
+    images: &mut HashMap<String, EmbeddedImage>,
+) -> Result<PageBands, DocError> {
+    let mut bands = PageBands::default();
+    if styles_xml.is_empty() {
+        return Ok(bands);
+    }
+    let parts = extract_master_parts(styles_xml)?;
+    if let Some(xml) = parts.header {
+        parse_content(&xml, styles, lists, zip, images, &mut bands.header)?;
+    }
+    if let Some(xml) = parts.footer {
+        parse_content(&xml, styles, lists, zip, images, &mut bands.footer)?;
+    }
+    if let Some(xml) = parts.header_first {
+        parse_content(&xml, styles, lists, zip, images, &mut bands.header_first)?;
+        bands.title_page = true;
+    }
+    if let Some(xml) = parts.footer_first {
+        parse_content(&xml, styles, lists, zip, images, &mut bands.footer_first)?;
+        bands.title_page = true;
+    }
+    if let Some(xml) = parts.header_left {
+        parse_content(&xml, styles, lists, zip, images, &mut bands.header_even)?;
+        bands.even_and_odd = true;
+    }
+    if let Some(xml) = parts.footer_left {
+        parse_content(&xml, styles, lists, zip, images, &mut bands.footer_even)?;
+        bands.even_and_odd = true;
+    }
+    Ok(bands)
+}
+
+#[derive(Default)]
+struct MasterParts {
+    header: Option<String>,
+    footer: Option<String>,
+    header_first: Option<String>,
+    footer_first: Option<String>,
+    header_left: Option<String>,
+    footer_left: Option<String>,
+}
+
+fn extract_master_parts(xml: &str) -> Result<MasterParts, DocError> {
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(false);
+    let mut parts = MasterParts::default();
+    let mut in_master = false;
+    let mut saw_master = false;
+    let mut capture: Option<(&'static str, usize, usize)> = None;
+    let mut depth = 0usize;
+    loop {
+        let before = reader.buffer_position() as usize;
+        match reader.read_event()? {
+            Event::Start(e) => {
+                depth += 1;
+                let name_owned = e.name().as_ref().to_vec();
+                let name = local(&name_owned);
+                if name == b"master-page" && !saw_master {
+                    in_master = true;
+                    saw_master = true;
+                } else if in_master && capture.is_none() {
+                    let slot = match name {
+                        b"header" => Some("header"),
+                        b"footer" => Some("footer"),
+                        b"header-first" => Some("header-first"),
+                        b"footer-first" => Some("footer-first"),
+                        b"header-left" => Some("header-left"),
+                        b"footer-left" => Some("footer-left"),
+                        _ => None,
+                    };
+                    if let Some(slot) = slot {
+                        capture = Some((slot, depth, reader.buffer_position() as usize));
+                    }
+                }
+            }
+            Event::Empty(e) => {
+                let name_owned = e.name().as_ref().to_vec();
+                let name = local(&name_owned);
+                if in_master {
+                    let empty = Some(String::new());
+                    match name {
+                        b"header" if parts.header.is_none() => parts.header = empty,
+                        b"footer" if parts.footer.is_none() => parts.footer = empty,
+                        _ => {}
+                    }
+                }
+            }
+            Event::End(e) => {
+                let name_owned = e.name().as_ref().to_vec();
+                let name = local(&name_owned);
+                if let Some((slot, start_depth, inner_start)) = capture {
+                    if depth == start_depth {
+                        let inner_end = before;
+                        let inner = xml.get(inner_start..inner_end).unwrap_or("").to_string();
+                        match slot {
+                            "header" if parts.header.is_none() => parts.header = Some(inner),
+                            "footer" if parts.footer.is_none() => parts.footer = Some(inner),
+                            "header-first" if parts.header_first.is_none() => {
+                                parts.header_first = Some(inner)
+                            }
+                            "footer-first" if parts.footer_first.is_none() => {
+                                parts.footer_first = Some(inner)
+                            }
+                            "header-left" if parts.header_left.is_none() => {
+                                parts.header_left = Some(inner)
+                            }
+                            "footer-left" if parts.footer_left.is_none() => {
+                                parts.footer_left = Some(inner)
+                            }
+                            _ => {}
+                        }
+                        capture = None;
+                    }
+                }
+                if name == b"master-page" {
+                    in_master = false;
+                }
+                depth = depth.saturating_sub(1);
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    Ok(parts)
 }
 
 fn length_pt(s: &str) -> Option<f32> {

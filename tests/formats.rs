@@ -310,7 +310,15 @@ fn build_cfb(streams: &[(&str, Vec<u8>)]) -> Vec<u8> {
     sectors.push(vec![0u8; SECTOR]);
 
     let mut dir_entries = Vec::new();
-    dir_entries.push(dir_entry("Root Entry", 5, ENDOFCHAIN, 0, Some(1), FREESECT, FREESECT));
+    dir_entries.push(dir_entry(
+        "Root Entry",
+        5,
+        ENDOFCHAIN,
+        0,
+        Some(1),
+        FREESECT,
+        FREESECT,
+    ));
 
     for (i, (name, data)) in streams.iter().enumerate() {
         let start = sectors.len() as u32;
@@ -360,7 +368,7 @@ fn build_cfb(streams: &[(&str, Vec<u8>)]) -> Vec<u8> {
     for (i, v) in fat.iter().enumerate() {
         fat_bytes[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
     }
-    for slot in fat_bytes.chunks_exact_mut(4).skip(fat.len()) {
+    for slot in fat_bytes.as_chunks_mut::<4>().0.iter_mut().skip(fat.len()) {
         slot.copy_from_slice(&FREESECT.to_le_bytes());
     }
     sectors[0] = fat_bytes;

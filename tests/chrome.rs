@@ -39,7 +39,10 @@ fn toolbar_controls_are_separate_hit_targets() {
         layout.search_btn.x + layout.search_btn.w * 0.5,
         layout.search_btn.y + layout.search_btn.h * 0.5,
     );
-    assert_eq!(hit_chrome(&layout, open.0, open.1, false), Some(ChromeHit::Open));
+    assert_eq!(
+        hit_chrome(&layout, open.0, open.1, false),
+        Some(ChromeHit::Open)
+    );
     assert_eq!(
         hit_chrome(&layout, zoom_in.0, zoom_in.1, false),
         Some(ChromeHit::ZoomIn)

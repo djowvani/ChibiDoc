@@ -11,7 +11,11 @@ pub const SUPPORTED_EXTENSIONS: &[&str] = &["docx", "odt", "rtf", "md", "markdow
 pub fn is_supported_path(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .map(|e| SUPPORTED_EXTENSIONS.iter().any(|s| e.eq_ignore_ascii_case(s)))
+        .map(|e| {
+            SUPPORTED_EXTENSIONS
+                .iter()
+                .any(|s| e.eq_ignore_ascii_case(s))
+        })
         .unwrap_or(false)
 }
 
@@ -52,12 +56,12 @@ pub fn parse_document_bytes(bytes: &[u8], ext: Option<&str>) -> Result<Document,
 }
 
 fn parse_zip_document(bytes: &[u8], ext: Option<&str>) -> Result<Document, DocError> {
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec()))?;
+    let mut zip = crate::zipsafe::SafeZip::from_bytes(bytes)?;
     let mut has_docx = false;
     let mut has_odt = false;
     for i in 0..zip.len() {
-        if let Ok(file) = zip.by_index(i) {
-            let name = file.name().replace('\\', "/").to_ascii_lowercase();
+        if let Ok(name) = zip.entry_name(i) {
+            let name = name.to_ascii_lowercase();
             if name == "word/document.xml" {
                 has_docx = true;
             }

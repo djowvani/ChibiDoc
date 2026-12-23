@@ -3,12 +3,39 @@
 use crate::docx::DocError;
 use crate::model::*;
 
+const MAX_RTF_BYTES: usize = 32 * 1024 * 1024;
+const MAX_RTF_DEPTH: usize = 256;
+
 pub fn parse_rtf_bytes(bytes: &[u8]) -> Result<Document, DocError> {
+    if bytes.len() > MAX_RTF_BYTES {
+        return Err(DocError::Message("O arquivo RTF é grande demais.".into()));
+    }
     let text = String::from_utf8_lossy(bytes);
     if !crate::load::looks_like_rtf(bytes) && !text.trim_start().starts_with("{\\rtf") {
         return Err(DocError::Message("O arquivo não parece ser RTF.".into()));
     }
-    Ok(parse_rtf(&text))
+    parse_rtf_checked(&text)
+}
+
+fn parse_rtf_checked(input: &str) -> Result<Document, DocError> {
+    let mut depth = 0usize;
+    let mut max_depth = 0usize;
+    for ch in input.chars() {
+        match ch {
+            '{' => {
+                depth += 1;
+                max_depth = max_depth.max(depth);
+                if max_depth > MAX_RTF_DEPTH {
+                    return Err(DocError::Message(
+                        "O arquivo RTF está aninhado demais.".into(),
+                    ));
+                }
+            }
+            '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    Ok(parse_rtf(input))
 }
 
 #[derive(Clone)]
@@ -115,6 +142,7 @@ pub fn parse_rtf(input: &str) -> Document {
         page: PageSetup::default(),
         blocks: p.blocks,
         images: Default::default(),
+        bands: Default::default(),
     }
 }
 
@@ -133,7 +161,9 @@ impl Parser {
             let ch = self.chars[self.i];
             self.i += 1;
             match ch {
-                '{' => self.stack.push((self.cs.clone(), self.ps.clone(), self.dest)),
+                '{' => self
+                    .stack
+                    .push((self.cs.clone(), self.ps.clone(), self.dest)),
                 '}' => {
                     if self.dest == Dest::FontTable {
                         self.flush_font_name();
@@ -362,7 +392,12 @@ impl Parser {
         if name.is_empty() {
             return;
         }
-        if let Some(slot) = self.fonts.iter_mut().rev().find(|s| s.is_empty() || *s == "Calibri") {
+        if let Some(slot) = self
+            .fonts
+            .iter_mut()
+            .rev()
+            .find(|s| s.is_empty() || *s == "Calibri")
+        {
             // Prefer the most recently opened empty/default slot.
             if slot.is_empty() {
                 *slot = name;

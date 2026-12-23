@@ -17,7 +17,10 @@ fn parses_sample_docx_features() {
     let text = doc.plain_text();
 
     assert!(text.contains("Relatório de Demonstração"), "{text}");
-    assert!(text.contains("coração"), "Portuguese accents missing: {text}");
+    assert!(
+        text.contains("coração"),
+        "Portuguese accents missing: {text}"
+    );
     assert!(text.contains("São Paulo"));
     assert!(text.contains("negrito"));
     assert!(text.contains("Portal do Governo Brasileiro"));

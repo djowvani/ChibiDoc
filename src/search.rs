@@ -52,7 +52,15 @@ pub fn find_hits(laid: &LaidDocument, query: &str) -> Vec<SearchHit> {
                     let start = cursor;
                     cursor += lower.chars().count();
                     texts.push(lower);
-                    spans.push((start, cursor, *x, *y, *width, *size_pt, text.chars().count()));
+                    spans.push((
+                        start,
+                        cursor,
+                        *x,
+                        *y,
+                        *width,
+                        *size_pt,
+                        text.chars().count(),
+                    ));
                 }
             }
             let hay = texts.concat();

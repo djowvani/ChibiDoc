@@ -9,6 +9,10 @@ pub struct PageSetup {
     pub margin_right: f32,
     pub margin_bottom: f32,
     pub margin_left: f32,
+    /// Distance from the top page edge to the header band.
+    pub header_distance: f32,
+    /// Distance from the bottom page edge to the footer band.
+    pub footer_distance: f32,
 }
 
 impl Default for PageSetup {
@@ -21,6 +25,8 @@ impl Default for PageSetup {
             margin_right: 72.0,
             margin_bottom: 72.0,
             margin_left: 72.0,
+            header_distance: 36.0,
+            footer_distance: 36.0,
         }
     }
 }
@@ -35,18 +41,13 @@ impl PageSetup {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Align {
+    #[default]
     Left,
     Center,
     Right,
     Justify,
-}
-
-impl Default for Align {
-    fn default() -> Self {
-        Self::Left
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,12 +111,64 @@ impl Default for RunProps {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    Page,
+    NumPages,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnchorFrom {
+    Page,
+    Margin,
+    Column,
+    Paragraph,
+    Character,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnchorAlign {
+    Left,
+    Center,
+    Right,
+    Top,
+    Bottom,
+    Inside,
+    Outside,
+}
+
+#[derive(Clone, Debug)]
+pub struct FloatAnchor {
+    pub h_from: AnchorFrom,
+    pub v_from: AnchorFrom,
+    pub h_align: Option<AnchorAlign>,
+    pub v_align: Option<AnchorAlign>,
+    pub h_offset_pt: f32,
+    pub v_offset_pt: f32,
+    pub behind: bool,
+}
+
 #[derive(Clone, Debug)]
 pub enum Inline {
-    Text { text: String, props: RunProps },
-    Tab { props: RunProps },
+    Text {
+        text: String,
+        props: RunProps,
+    },
+    Tab {
+        props: RunProps,
+    },
     Break,
-    Image { rel_id: String, width_pt: f32, height_pt: f32 },
+    Field {
+        kind: FieldKind,
+        props: RunProps,
+    },
+    Image {
+        rel_id: String,
+        width_pt: f32,
+        height_pt: f32,
+        /// `Some` means the image is anchored and must not consume text flow.
+        float: Option<FloatAnchor>,
+    },
     /// VML horizontal rule (`v:rect` with `o:hr`).
     Rule {
         color: Rgb,
@@ -194,6 +247,10 @@ impl Paragraph {
                 Inline::Text { text, .. } => s.push_str(text),
                 Inline::Tab { .. } => s.push('\t'),
                 Inline::Break => s.push('\n'),
+                Inline::Field { kind, .. } => s.push_str(match kind {
+                    FieldKind::Page => "1",
+                    FieldKind::NumPages => "1",
+                }),
                 Inline::Image { .. } | Inline::Rule { .. } => {}
             }
         }
@@ -261,11 +318,48 @@ pub struct EmbeddedImage {
     pub content_type: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
+pub struct PageBands {
+    pub header: Vec<Block>,
+    pub footer: Vec<Block>,
+    pub header_first: Vec<Block>,
+    pub footer_first: Vec<Block>,
+    pub header_even: Vec<Block>,
+    pub footer_even: Vec<Block>,
+    pub title_page: bool,
+    pub even_and_odd: bool,
+}
+
+impl PageBands {
+    pub fn header_for(&self, page_index: usize) -> &[Block] {
+        let page = page_index + 1;
+        if self.title_page && page == 1 && !self.header_first.is_empty() {
+            return &self.header_first;
+        }
+        if self.even_and_odd && page.is_multiple_of(2) && !self.header_even.is_empty() {
+            return &self.header_even;
+        }
+        &self.header
+    }
+
+    pub fn footer_for(&self, page_index: usize) -> &[Block] {
+        let page = page_index + 1;
+        if self.title_page && page == 1 && !self.footer_first.is_empty() {
+            return &self.footer_first;
+        }
+        if self.even_and_odd && page.is_multiple_of(2) && !self.footer_even.is_empty() {
+            return &self.footer_even;
+        }
+        &self.footer
+    }
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct Document {
     pub page: PageSetup,
     pub blocks: Vec<Block>,
     pub images: HashMap<String, EmbeddedImage>,
+    pub bands: PageBands,
 }
 
 impl Document {

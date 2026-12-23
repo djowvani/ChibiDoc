@@ -13,11 +13,11 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Icon, Window, WindowId};
 
-use chibidoc::load::{is_supported_path, parse_document_path};
+use chibidoc::chrome::{chrome_layout, hit_chrome, ChromeHit, ChromeView};
 use chibidoc::fonts::FontSystem;
 use chibidoc::layout::{layout_document, LaidDocument};
+use chibidoc::load::{is_supported_path, parse_document_path};
 use chibidoc::model::Document;
-use chibidoc::chrome::{chrome_layout, hit_chrome, ChromeHit, ChromeView};
 use chibidoc::render::{
     content_height, hit_test_hyperlink, page_at_scroll, render_viewer_frame, FrameParams,
 };
@@ -326,7 +326,8 @@ impl App {
                 Key::Named(NamedKey::Enter) => {
                     if !self.hits.is_empty() {
                         if shift {
-                            self.active_hit = (self.active_hit + self.hits.len() - 1) % self.hits.len();
+                            self.active_hit =
+                                (self.active_hit + self.hits.len() - 1) % self.hits.len();
                         } else {
                             self.active_hit = (self.active_hit + 1) % self.hits.len();
                         }
@@ -437,13 +438,11 @@ impl App {
                 self.clamp_scroll();
                 self.request_redraw();
             }
-            Key::Named(NamedKey::Escape) => {
-                if self.search_open {
-                    self.search_open = false;
-                    self.hits.clear();
-                    self.page_cache.clear();
-                    self.request_redraw();
-                }
+            Key::Named(NamedKey::Escape) if self.search_open => {
+                self.search_open = false;
+                self.hits.clear();
+                self.page_cache.clear();
+                self.request_redraw();
             }
             _ => {}
         }
@@ -716,10 +715,8 @@ impl ApplicationHandler for App {
                     self.request_redraw();
                 }
             }
-            WindowEvent::DroppedFile(path) => {
-                if is_supported_path(&path) {
-                    self.open_path(path);
-                }
+            WindowEvent::DroppedFile(path) if is_supported_path(&path) => {
+                self.open_path(path);
             }
             _ => {}
         }
@@ -728,9 +725,8 @@ impl ApplicationHandler for App {
 
 fn open_url(url: &str) {
     let url = url.trim();
-    let ok = url.starts_with("https://")
-        || url.starts_with("http://")
-        || url.starts_with("mailto:");
+    let ok =
+        url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:");
     if !ok {
         return;
     }

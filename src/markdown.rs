@@ -3,7 +3,14 @@
 use crate::docx::DocError;
 use crate::model::*;
 
+const MAX_MD_BYTES: usize = 16 * 1024 * 1024;
+
 pub fn parse_markdown_bytes(bytes: &[u8]) -> Result<Document, DocError> {
+    if bytes.len() > MAX_MD_BYTES {
+        return Err(DocError::Message(
+            "O arquivo Markdown é grande demais.".into(),
+        ));
+    }
     let text = decode_text(bytes);
     Ok(parse_markdown(&text))
 }
@@ -129,6 +136,7 @@ pub fn parse_markdown(text: &str) -> Document {
         page: PageSetup::default(),
         blocks,
         images: Default::default(),
+        bands: Default::default(),
     }
 }
 
@@ -143,7 +151,10 @@ fn heading(line: &str) -> Option<(usize, &str)> {
 
 fn is_hr(line: &str) -> bool {
     let s: String = line.chars().filter(|c| !c.is_whitespace()).collect();
-    s.len() >= 3 && (s.chars().all(|c| c == '-') || s.chars().all(|c| c == '*') || s.chars().all(|c| c == '_'))
+    s.len() >= 3
+        && (s.chars().all(|c| c == '-')
+            || s.chars().all(|c| c == '*')
+            || s.chars().all(|c| c == '_'))
 }
 
 fn list_item(line: &str) -> Option<(bool, usize, &str)> {
@@ -152,7 +163,9 @@ fn list_item(line: &str) -> Option<(bool, usize, &str)> {
         return Some((false, 0, line[2..].trim()));
     }
     let digits = line.chars().take_while(|c| c.is_ascii_digit()).count();
-    if digits > 0 && line.as_bytes().get(digits) == Some(&b'.') && line.as_bytes().get(digits + 1) == Some(&b' ')
+    if digits > 0
+        && line.as_bytes().get(digits) == Some(&b'.')
+        && line.as_bytes().get(digits + 1) == Some(&b' ')
     {
         let n = line[..digits].parse().unwrap_or(1);
         return Some((true, n, line[digits + 2..].trim()));
@@ -166,9 +179,7 @@ fn is_table_start(lines: &[&str], i: usize) -> bool {
     }
     let sep = lines[i + 1].trim();
     sep.contains('|')
-        && sep
-            .chars()
-            .all(|c| matches!(c, '|' | '-' | ':' | ' ' ))
+        && sep.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))
         && sep.contains('-')
 }
 
@@ -194,8 +205,10 @@ fn parse_table(lines: &[&str], start: usize) -> (Table, usize) {
         let mut cells = Vec::new();
         for c in 0..cols {
             let text = raw.get(c).map(|s| s.as_str()).unwrap_or("");
-            let mut props = RunProps::default();
-            props.bold = ri == 0;
+            let props = RunProps {
+                bold: ri == 0,
+                ..RunProps::default()
+            };
             cells.push(TableCell {
                 blocks: vec![Block::Paragraph(Paragraph {
                     props: ParaProps {
@@ -270,9 +283,11 @@ fn heading_block(level: usize, text: &str) -> Block {
         4 => 13.0,
         _ => 12.0,
     };
-    let mut props = RunProps::default();
-    props.bold = true;
-    props.size_pt = size;
+    let props = RunProps {
+        bold: true,
+        size_pt: size,
+        ..RunProps::default()
+    };
     Block::Paragraph(Paragraph {
         props: ParaProps {
             space_before: if level <= 2 { 12.0 } else { 8.0 },
@@ -295,8 +310,7 @@ fn paragraph_block(text: &str) -> Block {
 }
 
 fn list_block(marker: &str, text: &str) -> Block {
-    let mut marker_props = RunProps::default();
-    marker_props.bold = false;
+    let marker_props = RunProps::default();
     Block::Paragraph(Paragraph {
         props: ParaProps {
             indent_left: 18.0,
@@ -310,12 +324,14 @@ fn list_block(marker: &str, text: &str) -> Block {
 }
 
 fn quote_block(text: &str) -> Block {
-    let mut props = RunProps::default();
-    props.italic = true;
-    props.color = Rgb {
-        r: 70,
-        g: 78,
-        b: 88,
+    let props = RunProps {
+        italic: true,
+        color: Rgb {
+            r: 70,
+            g: 78,
+            b: 88,
+        },
+        ..RunProps::default()
     };
     Block::Paragraph(Paragraph {
         props: ParaProps {
@@ -342,9 +358,11 @@ fn quote_block(text: &str) -> Block {
 }
 
 fn code_block(text: &str) -> Block {
-    let mut props = RunProps::default();
-    props.font = "Consolas".into();
-    props.size_pt = 10.0;
+    let props = RunProps {
+        font: "Consolas".into(),
+        size_pt: 10.0,
+        ..RunProps::default()
+    };
     let mut inlines = Vec::new();
     for (i, line) in text.lines().enumerate() {
         if i > 0 {
@@ -434,7 +452,9 @@ pub fn parse_inlines(text: &str, base: RunProps) -> Vec<Inline> {
                 continue;
             }
         }
-        if i + 1 < chars.len() && ((chars[i] == '*' && chars[i + 1] == '*') || (chars[i] == '_' && chars[i + 1] == '_'))
+        if i + 1 < chars.len()
+            && ((chars[i] == '*' && chars[i + 1] == '*')
+                || (chars[i] == '_' && chars[i + 1] == '_'))
         {
             flush(&mut buf, &props, &mut out);
             props.bold = !props.bold;

@@ -12,6 +12,7 @@ pub mod odt;
 pub mod render;
 pub mod rtf;
 pub mod search;
+pub mod zipsafe;
 
 // GUI lives in the binary; the library stays headless for tests and tooling.
 

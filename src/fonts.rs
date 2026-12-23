@@ -56,21 +56,9 @@ impl FontSystem {
     }
 
     pub fn face_for(&self, family: &str, bold: bool, italic: bool) -> Face {
-        let fam = family.to_ascii_lowercase();
-        let serif = fam.contains("times")
-            || fam.contains("georgia")
-            || fam.contains("cambria")
-            || fam.contains("garamond")
-            || fam.contains("liberation serif")
-            || fam.contains("noto serif")
-            || fam.contains("palatino")
-            || fam.contains("book antiqua")
-            || fam.contains("century");
-        let mono = fam.contains("consol")
-            || fam.contains("courier")
-            || fam.contains("mono")
-            || fam.contains("cascadia")
-            || fam.contains("lucida console");
+        let class = crate::layout::fonts::font_class(family);
+        let serif = class == crate::layout::fonts::FontClass::Serif;
+        let mono = class == crate::layout::fonts::FontClass::Mono;
 
         match (serif, mono, bold, italic) {
             (_, true, false, false) => Face::Mono,
@@ -171,21 +159,23 @@ fn load_first(paths: &[PathBuf]) -> Option<Font> {
 }
 
 fn font_candidates() -> Vec<(Face, Vec<PathBuf>)> {
-    let mut dirs = Vec::new();
+    #[allow(unused_mut)]
+    let mut dirs = vec![
+        PathBuf::from("/usr/share/fonts/truetype/liberation"),
+        PathBuf::from("/usr/share/fonts/truetype/liberation2"),
+        PathBuf::from("/usr/share/fonts/truetype/dejavu"),
+        PathBuf::from("/usr/share/fonts/truetype/croscore"),
+        PathBuf::from("/usr/share/fonts/truetype/noto"),
+        PathBuf::from("/usr/local/share/fonts"),
+    ];
     #[cfg(windows)]
     {
         if let Ok(windir) = std::env::var("WINDIR") {
-            dirs.push(PathBuf::from(windir).join("Fonts"));
+            dirs.insert(0, PathBuf::from(windir).join("Fonts"));
         } else {
-            dirs.push(PathBuf::from(r"C:\Windows\Fonts"));
+            dirs.insert(0, PathBuf::from(r"C:\Windows\Fonts"));
         }
     }
-    dirs.push(PathBuf::from("/usr/share/fonts/truetype/liberation"));
-    dirs.push(PathBuf::from("/usr/share/fonts/truetype/liberation2"));
-    dirs.push(PathBuf::from("/usr/share/fonts/truetype/dejavu"));
-    dirs.push(PathBuf::from("/usr/share/fonts/truetype/croscore"));
-    dirs.push(PathBuf::from("/usr/share/fonts/truetype/noto"));
-    dirs.push(PathBuf::from("/usr/local/share/fonts"));
 
     let mut extra = Vec::new();
     if let Ok(home) = std::env::var("HOME") {
@@ -246,6 +236,9 @@ fn font_candidates() -> Vec<(Face, Vec<PathBuf>)> {
         (
             Face::Serif,
             &[
+                "cambria.ttf",
+                "Cambria.ttf",
+                "Caladea-Regular.ttf",
                 "times.ttf",
                 "Times.ttf",
                 "LiberationSerif-Regular.ttf",
@@ -257,6 +250,8 @@ fn font_candidates() -> Vec<(Face, Vec<PathBuf>)> {
         (
             Face::SerifBold,
             &[
+                "cambriab.ttf",
+                "Caladea-Bold.ttf",
                 "timesbd.ttf",
                 "LiberationSerif-Bold.ttf",
                 "georgiab.ttf",
@@ -267,6 +262,8 @@ fn font_candidates() -> Vec<(Face, Vec<PathBuf>)> {
         (
             Face::SerifItalic,
             &[
+                "cambriai.ttf",
+                "Caladea-Italic.ttf",
                 "timesi.ttf",
                 "LiberationSerif-Italic.ttf",
                 "georgiai.ttf",
@@ -277,6 +274,8 @@ fn font_candidates() -> Vec<(Face, Vec<PathBuf>)> {
         (
             Face::SerifBoldItalic,
             &[
+                "cambriaz.ttf",
+                "Caladea-BoldItalic.ttf",
                 "timesbi.ttf",
                 "LiberationSerif-BoldItalic.ttf",
                 "georgiaz.ttf",

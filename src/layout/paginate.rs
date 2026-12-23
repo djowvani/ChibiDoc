@@ -1,62 +1,8 @@
+//! Paragraph and page pagination.
+
 use crate::fonts::{Face, FontSystem};
+use crate::layout::{LaidDocument, LaidItem, LaidPage};
 use crate::model::*;
-
-#[derive(Clone, Debug)]
-pub struct LaidDocument {
-    pub page: PageSetup,
-    pub pages: Vec<LaidPage>,
-}
-
-#[derive(Clone, Debug)]
-pub struct LaidPage {
-    pub items: Vec<LaidItem>,
-}
-
-#[derive(Clone, Debug)]
-pub enum LaidItem {
-    FillRect {
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        color: Rgb,
-    },
-    StrokeRect {
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        width: f32,
-        color: Rgb,
-    },
-    Line {
-        x1: f32,
-        y1: f32,
-        x2: f32,
-        y2: f32,
-        width: f32,
-        color: Rgb,
-    },
-    Text {
-        x: f32,
-        y: f32, // baseline
-        text: String,
-        face: Face,
-        size_pt: f32,
-        color: Rgb,
-        underline: bool,
-        strike: bool,
-        hyperlink: Option<String>,
-        width: f32,
-    },
-    Image {
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        rel_id: String,
-    },
-}
 
 #[derive(Clone, Debug)]
 struct LinePiece {
@@ -86,16 +32,45 @@ struct RuleLine {
     align: Align,
 }
 
+pub(super) struct LayoutEngine<'a> {
+    pub(super) fonts: &'a FontSystem,
+    pub(super) doc: &'a Document,
+    pub(super) page: PageSetup,
+    pub(super) pages: Vec<LaidPage>,
+    pub(super) cursor_y: f32,
+    pub(super) page_number: usize,
+    pub(super) page_count: usize,
+}
+
 pub fn layout_document(doc: &Document, fonts: &FontSystem) -> LaidDocument {
+    let mut laid = layout_once(doc, fonts, 1);
+    let count = laid.pages.len().max(1);
+    if count != 1 {
+        laid = layout_once(doc, fonts, count);
+    }
+    let count = laid.pages.len().max(1);
+    stamp_bands(&mut laid, doc, fonts, count);
+    laid
+}
+
+fn layout_once(doc: &Document, fonts: &FontSystem, page_count: usize) -> LaidDocument {
     let mut engine = LayoutEngine {
         fonts,
         doc,
         page: doc.page.clone(),
         pages: vec![LaidPage { items: Vec::new() }],
         cursor_y: doc.page.margin_top,
+        page_number: 1,
+        page_count: page_count.max(1),
     };
     engine.layout_blocks(&doc.blocks, doc.page.margin_left, doc.page.content_width());
-    if engine.pages.last().map(|p| p.items.is_empty()).unwrap_or(false) && engine.pages.len() > 1 {
+    if engine
+        .pages
+        .last()
+        .map(|p| p.items.is_empty())
+        .unwrap_or(false)
+        && engine.pages.len() > 1
+    {
         engine.pages.pop();
     }
     if engine.pages.is_empty() {
@@ -107,25 +82,18 @@ pub fn layout_document(doc: &Document, fonts: &FontSystem) -> LaidDocument {
     }
 }
 
-struct LayoutEngine<'a> {
-    fonts: &'a FontSystem,
-    doc: &'a Document,
-    page: PageSetup,
-    pages: Vec<LaidPage>,
-    cursor_y: f32,
-}
-
 impl<'a> LayoutEngine<'a> {
-    fn content_bottom(&self) -> f32 {
+    pub(super) fn content_bottom(&self) -> f32 {
         self.page.height_pt - self.page.margin_bottom
     }
 
     fn new_page(&mut self) {
         self.pages.push(LaidPage { items: Vec::new() });
         self.cursor_y = self.page.margin_top;
+        self.page_number = self.pages.len();
     }
 
-    fn ensure_space(&mut self, height: f32) {
+    pub(super) fn ensure_space(&mut self, height: f32) {
         if self.cursor_y + height > self.content_bottom() + 0.1
             && self.cursor_y > self.page.margin_top + 0.1
         {
@@ -133,7 +101,7 @@ impl<'a> LayoutEngine<'a> {
         }
     }
 
-    fn current_items(&mut self) -> &mut Vec<LaidItem> {
+    pub(super) fn current_items(&mut self) -> &mut Vec<LaidItem> {
         &mut self.pages.last_mut().unwrap().items
     }
 
@@ -151,7 +119,13 @@ impl<'a> LayoutEngine<'a> {
         }
     }
 
-    fn layout_paragraph(&mut self, para: &Paragraph, x: f32, width: f32, paginate: bool) {
+    pub(super) fn layout_paragraph(
+        &mut self,
+        para: &Paragraph,
+        x: f32,
+        width: f32,
+        paginate: bool,
+    ) {
         if para.props.page_break_before && paginate && self.cursor_y > self.page.margin_top + 0.1 {
             self.new_page();
         }
@@ -159,21 +133,20 @@ impl<'a> LayoutEngine<'a> {
         let avail = (width - para.props.indent_left - para.props.indent_right).max(12.0);
         let lines = self.build_lines(para, avail);
         if lines.is_empty() {
-            let h = 11.0 * para.props.line_mult.max(1.0) + para.props.space_before + para.props.space_after;
+            let h = 11.0 * para.props.line_mult.max(1.0)
+                + para.props.space_before
+                + para.props.space_after;
             if paginate {
                 self.ensure_space(h);
             }
             let top = self.cursor_y + para.props.space_before;
             self.draw_para_borders(para, x, width, top, top + 11.0);
+            self.place_floats(para, x, top);
             self.cursor_y += h;
             return;
         }
 
-        if paginate {
-            self.cursor_y += para.props.space_before;
-        } else {
-            self.cursor_y += para.props.space_before;
-        }
+        self.cursor_y += para.props.space_before;
 
         let block_top = self.cursor_y;
         // Lists without a hanging indent still need a gutter so the marker is not
@@ -315,9 +288,9 @@ impl<'a> LayoutEngine<'a> {
                         color: hl,
                     });
                 }
-                let face = self
-                    .fonts
-                    .face_for(&piece.props.font, piece.props.bold, piece.props.italic);
+                let face =
+                    self.fonts
+                        .face_for(&piece.props.font, piece.props.bold, piece.props.italic);
                 self.current_items().push(LaidItem::Text {
                     x: cursor_x,
                     y: baseline,
@@ -336,17 +309,38 @@ impl<'a> LayoutEngine<'a> {
         }
 
         self.draw_para_borders(para, x, width, block_top, self.cursor_y);
+        self.place_floats(para, x, block_top);
         self.cursor_y += para.props.space_after;
     }
 
-    fn draw_para_borders(
-        &mut self,
-        para: &Paragraph,
-        x: f32,
-        width: f32,
-        top: f32,
-        bottom: f32,
-    ) {
+    fn place_floats(&mut self, para: &Paragraph, x: f32, para_top: f32) {
+        for inline in &para.inlines {
+            let Inline::Image {
+                rel_id,
+                width_pt,
+                height_pt,
+                float: Some(anchor),
+            } = inline
+            else {
+                continue;
+            };
+            let (fx, fy) = float_origin(anchor, &self.page, x, para_top, *width_pt, *height_pt);
+            let item = LaidItem::Image {
+                x: fx,
+                y: fy,
+                w: *width_pt,
+                h: *height_pt,
+                rel_id: rel_id.clone(),
+            };
+            if anchor.behind {
+                self.current_items().insert(0, item);
+            } else {
+                self.current_items().push(item);
+            }
+        }
+    }
+
+    fn draw_para_borders(&mut self, para: &Paragraph, x: f32, width: f32, top: f32, bottom: f32) {
         let borders = para.props.borders;
         if borders.top.is_none()
             && borders.bottom.is_none()
@@ -459,11 +453,32 @@ impl<'a> LayoutEngine<'a> {
                     flush(&mut current, &mut lines, self.fonts);
                     limit = avail;
                 }
+                Inline::Field { kind, props } => {
+                    let text = match kind {
+                        FieldKind::Page => self.page_number.to_string(),
+                        FieldKind::NumPages => self.page_count.to_string(),
+                    };
+                    let face = self.fonts.face_for(&props.font, props.bold, props.italic);
+                    let w = self.fonts.measure(face, &text, props.size_pt);
+                    current.pieces.push(LinePiece {
+                        text,
+                        props: props.clone(),
+                        width: w,
+                        is_space: false,
+                    });
+                    current.width += w;
+                }
                 Inline::Image {
                     rel_id,
                     width_pt,
                     height_pt,
+                    float,
                 } => {
+                    if float.is_some() {
+                        // Anchored images are placed after the paragraph and do not
+                        // consume text flow. Hairlines were already dropped by the parser.
+                        continue;
+                    }
                     if !current.pieces.is_empty() {
                         flush(&mut current, &mut lines, self.fonts);
                     }
@@ -502,10 +517,7 @@ impl<'a> LayoutEngine<'a> {
                     for token in split_tokens(text) {
                         let face = self.fonts.face_for(&props.font, props.bold, props.italic);
                         let w = self.fonts.measure(face, &token.text, props.size_pt);
-                        if !token.is_space
-                            && current.width + w > limit
-                            && current.width > 0.1
-                        {
+                        if !token.is_space && current.width + w > limit && current.width > 0.1 {
                             // trim trailing spaces on previous line
                             while current.pieces.last().map(|p| p.is_space).unwrap_or(false) {
                                 if let Some(sp) = current.pieces.pop() {
@@ -604,191 +616,9 @@ impl<'a> LayoutEngine<'a> {
         }
         lines
     }
-
-    fn layout_table(&mut self, table: &Table, x: f32, width: f32) {
-        let cols = resolve_col_widths(table, width);
-        let margin = table.cell_margin.max(2.0);
-        self.cursor_y += 4.0;
-
-        // Precompute vertical merge spans.
-        let row_count = table.rows.len();
-        let mut skip: Vec<Vec<bool>> = table
-            .rows
-            .iter()
-            .map(|r| vec![false; r.cells.len()])
-            .collect();
-
-        for r in 0..row_count {
-            let mut cidx = 0usize;
-            let mut col = 0usize;
-            while cidx < table.rows[r].cells.len() {
-                let cell = &table.rows[r].cells[cidx];
-                if cell.v_merge == VMerge::Continue {
-                    skip[r][cidx] = true;
-                }
-                col += cell.grid_span.max(1) as usize;
-                cidx += 1;
-                let _ = col;
-            }
-        }
-
-        for (ri, row) in table.rows.iter().enumerate() {
-            // Measure row height.
-            let mut col = 0usize;
-            let mut row_h: f32 = row.height_pt.unwrap_or(0.0);
-            let mut cell_layouts: Vec<(usize, f32, f32, LaidDocument)> = Vec::new();
-
-            for (ci, cell) in row.cells.iter().enumerate() {
-                let span = cell.grid_span.max(1) as usize;
-                let mut cell_w = 0.0;
-                for k in 0..span {
-                    cell_w += cols.get(col + k).copied().unwrap_or(40.0);
-                }
-                if skip[ri][ci] {
-                    col += span;
-                    continue;
-                }
-                let inner_w = (cell_w - margin * 2.0).max(8.0);
-                let nested = layout_cell_blocks(self.fonts, self.doc, &cell.blocks, inner_w);
-                let mut h = nested
-                    .pages
-                    .first()
-                    .map(|p| content_height_of_page(p, 0.0))
-                    .unwrap_or(0.0);
-                // If nested layout paginated, sum pages (rare in cells).
-                if nested.pages.len() > 1 {
-                    h = nested
-                        .pages
-                        .iter()
-                        .map(|p| content_height_of_page(p, 0.0))
-                        .sum();
-                }
-                h += margin * 2.0;
-                row_h = row_h.max(h.max(16.0));
-                cell_layouts.push((ci, cell_w, inner_w, nested));
-                col += span;
-            }
-
-            // Avoid leaving a lone header row at the bottom of a page.
-            let mut need = row_h;
-            if ri == 0 && table.rows.len() > 1 {
-                need += 16.0;
-            }
-            self.ensure_space(need);
-            let row_top = self.cursor_y;
-            let mut col = 0usize;
-            let mut draw_x = x;
-
-            for (ci, cell) in row.cells.iter().enumerate() {
-                let span = cell.grid_span.max(1) as usize;
-                let mut cell_w = 0.0;
-                for k in 0..span {
-                    cell_w += cols.get(col + k).copied().unwrap_or(40.0);
-                }
-                if skip[ri][ci] {
-                    col += span;
-                    draw_x += cell_w;
-                    continue;
-                }
-
-                if let Some(color) = cell.shading {
-                    self.current_items().push(LaidItem::FillRect {
-                        x: draw_x,
-                        y: row_top,
-                        w: cell_w,
-                        h: row_h,
-                        color,
-                    });
-                }
-
-                if let Some((_, _, _, nested)) = cell_layouts.iter().find(|(i, _, _, _)| *i == ci) {
-                    let dx = draw_x + margin;
-                    let dy = row_top + margin;
-                    for page in &nested.pages {
-                        for item in &page.items {
-                            self.current_items().push(translate_item(item, dx, dy));
-                        }
-                    }
-                }
-
-                let first_row = ri == 0;
-                let last_row = ri + 1 == table.rows.len();
-                let first_col = col == 0;
-                let last_col = col + span >= cols.len();
-                let top = cell.borders.top.or(if first_row {
-                    table.borders.top
-                } else {
-                    table.borders.inside_h
-                });
-                let bottom = cell.borders.bottom.or(if last_row {
-                    table.borders.bottom
-                } else {
-                    table.borders.inside_h
-                });
-                let left = cell.borders.left.or(if first_col {
-                    table.borders.left
-                } else {
-                    table.borders.inside_v
-                });
-                let right = cell.borders.right.or(if last_col {
-                    table.borders.right
-                } else {
-                    table.borders.inside_v
-                });
-                let mut edge = |x1: f32, y1: f32, x2: f32, y2: f32, border: Option<Border>| {
-                    let Some(border) = border else { return };
-                    if border.color == Rgb::WHITE {
-                        return;
-                    }
-                    self.current_items().push(LaidItem::Line {
-                        x1,
-                        y1,
-                        x2,
-                        y2,
-                        width: border.width_pt,
-                        color: border.color,
-                    });
-                };
-                edge(draw_x, row_top, draw_x + cell_w, row_top, top);
-                edge(draw_x, row_top + row_h, draw_x + cell_w, row_top + row_h, bottom);
-                edge(draw_x, row_top, draw_x, row_top + row_h, left);
-                edge(draw_x + cell_w, row_top, draw_x + cell_w, row_top + row_h, right);
-
-                col += span;
-                draw_x += cell_w;
-            }
-
-            self.cursor_y += row_h;
-        }
-        self.cursor_y += 8.0;
-    }
 }
 
-fn layout_cell_blocks(
-    fonts: &FontSystem,
-    doc: &Document,
-    blocks: &[Block],
-    width: f32,
-) -> LaidDocument {
-    // Layout cell content into a synthetic page with zero margins.
-    let mut cell_doc = Document {
-        page: PageSetup {
-            width_pt: width,
-            height_pt: 10_000.0,
-            margin_top: 0.0,
-            margin_right: 0.0,
-            margin_bottom: 0.0,
-            margin_left: 0.0,
-        },
-        blocks: blocks.to_vec(),
-        images: doc.images.clone(),
-    };
-    // Avoid huge empty trailing space.
-    let _ = &mut cell_doc;
-    layout_document(&cell_doc, fonts)
-}
-
-fn content_height_of_page(page: &LaidPage, origin_y: f32) -> f32 {
+pub(super) fn content_height_of_page(page: &LaidPage, origin_y: f32) -> f32 {
     let mut max_y: f32 = origin_y;
     for item in &page.items {
         let y2 = match item {
@@ -804,7 +634,7 @@ fn content_height_of_page(page: &LaidPage, origin_y: f32) -> f32 {
     max_y - origin_y
 }
 
-fn translate_item(item: &LaidItem, dx: f32, dy: f32) -> LaidItem {
+pub(super) fn translate_item(item: &LaidItem, dx: f32, dy: f32) -> LaidItem {
     match item {
         LaidItem::FillRect { x, y, w, h, color } => LaidItem::FillRect {
             x: x + dx,
@@ -866,13 +696,7 @@ fn translate_item(item: &LaidItem, dx: f32, dy: f32) -> LaidItem {
             hyperlink: hyperlink.clone(),
             width: *width,
         },
-        LaidItem::Image {
-            x,
-            y,
-            w,
-            h,
-            rel_id,
-        } => LaidItem::Image {
+        LaidItem::Image { x, y, w, h, rel_id } => LaidItem::Image {
             x: x + dx,
             y: y + dy,
             w: *w,
@@ -882,27 +706,115 @@ fn translate_item(item: &LaidItem, dx: f32, dy: f32) -> LaidItem {
     }
 }
 
-fn resolve_col_widths(table: &Table, avail: f32) -> Vec<f32> {
-    if !table.col_widths.is_empty() {
-        let sum: f32 = table.col_widths.iter().sum();
-        if sum > 1.0 {
-            let scale = if sum > avail { avail / sum } else { 1.0 };
-            return table.col_widths.iter().map(|w| w * scale).collect();
+fn float_origin(
+    anchor: &FloatAnchor,
+    page: &PageSetup,
+    para_x: f32,
+    para_y: f32,
+    w: f32,
+    h: f32,
+) -> (f32, f32) {
+    let (hx, hw) = match anchor.h_from {
+        AnchorFrom::Page => (0.0, page.width_pt),
+        AnchorFrom::Margin => (page.margin_left, page.content_width()),
+        AnchorFrom::Column | AnchorFrom::Character | AnchorFrom::Paragraph => {
+            (para_x, page.content_width())
+        }
+    };
+    let (vy, vh) = match anchor.v_from {
+        AnchorFrom::Page => (0.0, page.height_pt),
+        AnchorFrom::Margin => (page.margin_top, page.content_height()),
+        AnchorFrom::Paragraph | AnchorFrom::Character | AnchorFrom::Column => {
+            (para_y, page.content_height())
+        }
+    };
+    let x = match anchor.h_align {
+        Some(AnchorAlign::Center) => hx + (hw - w) / 2.0,
+        Some(AnchorAlign::Right | AnchorAlign::Outside) => hx + hw - w,
+        Some(_) => hx,
+        None => hx + anchor.h_offset_pt,
+    };
+    let y = match anchor.v_align {
+        Some(AnchorAlign::Center) => vy + (vh - h) / 2.0,
+        Some(AnchorAlign::Bottom) => vy + vh - h,
+        Some(_) => vy,
+        None => vy + anchor.v_offset_pt,
+    };
+    (x, y)
+}
+
+fn stamp_bands(laid: &mut LaidDocument, doc: &Document, fonts: &FontSystem, page_count: usize) {
+    let width = doc.page.content_width();
+    for (index, page) in laid.pages.iter_mut().enumerate() {
+        let header = doc.bands.header_for(index);
+        if !header.is_empty() {
+            let items = layout_band(header, doc, fonts, width, index + 1, page_count);
+            let dy = doc.page.header_distance;
+            let dx = doc.page.margin_left;
+            for item in items {
+                page.items.push(translate_item(&item, dx, dy));
+            }
+        }
+        let footer = doc.bands.footer_for(index);
+        if !footer.is_empty() {
+            let items = layout_band(footer, doc, fonts, width, index + 1, page_count);
+            let height = band_height(&items);
+            let dy = (doc.page.height_pt - doc.page.footer_distance - height).max(0.0);
+            let dx = doc.page.margin_left;
+            for item in items {
+                page.items.push(translate_item(&item, dx, dy));
+            }
         }
     }
-    let cols = table
-        .rows
-        .iter()
-        .map(|r| {
-            r.cells
-                .iter()
-                .map(|c| c.grid_span.max(1) as usize)
-                .sum::<usize>()
-        })
-        .max()
-        .unwrap_or(1)
-        .max(1);
-    vec![avail / cols as f32; cols]
+}
+
+fn layout_band(
+    blocks: &[Block],
+    doc: &Document,
+    fonts: &FontSystem,
+    width: f32,
+    page_number: usize,
+    page_count: usize,
+) -> Vec<LaidItem> {
+    let mut engine = LayoutEngine {
+        fonts,
+        doc,
+        page: PageSetup {
+            width_pt: width,
+            height_pt: 10_000.0,
+            margin_top: 0.0,
+            margin_right: 0.0,
+            margin_bottom: 0.0,
+            margin_left: 0.0,
+            header_distance: 0.0,
+            footer_distance: 0.0,
+        },
+        pages: vec![LaidPage { items: Vec::new() }],
+        cursor_y: 0.0,
+        page_number,
+        page_count,
+    };
+    engine.layout_blocks(blocks, 0.0, width);
+    engine
+        .pages
+        .into_iter()
+        .next()
+        .map(|p| p.items)
+        .unwrap_or_default()
+}
+
+fn band_height(items: &[LaidItem]) -> f32 {
+    let mut max_y: f32 = 0.0;
+    for item in items {
+        let y = match item {
+            LaidItem::FillRect { y, h, .. } | LaidItem::StrokeRect { y, h, .. } => y + h,
+            LaidItem::Image { y, h, .. } => y + h,
+            LaidItem::Text { y, size_pt, .. } => y + size_pt * 0.3,
+            LaidItem::Line { y1, y2, .. } => y1.max(*y2),
+        };
+        max_y = max_y.max(y);
+    }
+    max_y
 }
 
 fn finish_line_metrics(line: &mut BuiltLine, fonts: &FontSystem) {

@@ -1,15 +1,14 @@
 use std::io::{Cursor, Write};
 
-use image::{ImageBuffer, Rgb};
 use chibidoc::docx::parse_docx_bytes;
 use chibidoc::fonts::FontSystem;
 use chibidoc::layout::{layout_document, LaidItem};
 use chibidoc::model::{Block, Inline};
 use chibidoc::render::render_page;
+use image::{ImageBuffer, Rgb};
 
 fn png_bytes(width: u32, height: u32, color: [u8; 3]) -> Vec<u8> {
-    let img: ImageBuffer<Rgb<u8>, Vec<u8>> =
-        ImageBuffer::from_pixel(width, height, Rgb(color));
+    let img: ImageBuffer<Rgb<u8>, Vec<u8>> = ImageBuffer::from_pixel(width, height, Rgb(color));
     let mut out = Cursor::new(Vec::new());
     img.write_to(&mut out, image::ImageFormat::Png).unwrap();
     out.into_inner()
@@ -61,7 +60,8 @@ fn docx_with_images(body: &str, images: &[(&str, &[u8])]) -> Vec<u8> {
         .unwrap();
         zip.start_file("word/document.xml", opts).unwrap();
         zip.write_all(xml.as_bytes()).unwrap();
-        zip.start_file("word/_rels/document.xml.rels", opts).unwrap();
+        zip.start_file("word/_rels/document.xml.rels", opts)
+            .unwrap();
         zip.write_all(rels.as_bytes()).unwrap();
         for (name, bytes) in images {
             zip.start_file(format!("word/media/{name}"), opts).unwrap();
